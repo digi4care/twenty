@@ -10,7 +10,7 @@ name: twenty-dev
 
 services:
   db:
-    image: postgres:16
+    image: postgres:18-alpine
     volumes:
       - dev-db-data:/var/lib/postgresql/data
     ports:

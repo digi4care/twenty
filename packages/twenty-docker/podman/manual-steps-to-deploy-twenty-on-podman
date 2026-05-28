@@ -23,7 +23,7 @@ podman run -d --pod twenty-pod --name twenty-db \
   -e POSTGRES_USER=twenty \
   -e POSTGRES_PASSWORD="$POSTGRES_PASSWORD" \
   -v twenty-db-data:/var/lib/postgresql/data:Z \
-  docker.io/library/postgres:16
+  docker.io/library/postgres:18-alpine
 
 podman run -d --pod twenty-pod --name twenty-redis \
   -v twenty-redis-data:/data:Z \
@@ -68,4 +68,3 @@ cp twentycrm.service ~/.config/systemd/user
 systemctl --user daemon-reload
 systemctl --user enable twentycrm.service
 systemctl --user start twentycrm.service
-
