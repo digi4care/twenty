@@ -5,6 +5,7 @@
 .cursor/debug-*.log
 **/**/node_modules/
 .cache
+/.cache/
 
 # yarn is the recommended package manager across the project
 **/**/.package-lock.json
@@ -55,3 +56,17 @@ TRANSLATION_QA_REPORT.md
 .playwright-mcp/
 .playwright-cli/
 output/playwright/
+
+# Local agent knowledge stores
+.leankg/
+graphify-out/
+.graphify_*.json
+.graphify_*.txt
+.graphify_old.json
+.graphify_detect.json
+.graphify_extract.json
+.graphify_ast.json
+.graphify_semantic.json
+.graphify_analysis.json
+.graphify_labels.json
+.graphify_incremental.json
