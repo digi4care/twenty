@@ -14,6 +14,7 @@ import { currentRecordSortsComponentState } from '@/object-record/record-sort/st
 import { useAtomComponentSelectorValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentSelectorValue';
 import { useAtomComponentStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentStateValue';
 import { useAtomStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomStateValue';
+import { useCurrentViewPresetFilterAsRecordGqlOperationFilter } from '@/views/hooks/useCurrentViewPresetFilterAsRecordGqlOperationFilter';
 import {
   combineFilters,
   computeRecordGqlOperationFilter,
@@ -55,7 +56,7 @@ export const useRecordIndexGroupCommonQueryVariables = () => {
 
   const { recordGqlOperationFilter: anyFieldFilter } =
     turnAnyFieldFilterIntoRecordGqlFilter({
-      fields: objectMetadataItem.fields,
+      fields: objectMetadataItem.readableFields,
       filterValue: anyFieldFilterValue,
     });
 
@@ -71,7 +72,7 @@ export const useRecordIndexGroupCommonQueryVariables = () => {
 
   const recordGqlFields = useRelevantRecordsGqlFields({
     objectMetadataItem,
-    additionalFieldMetadataId: recordIndexGroupFieldMetadataItem?.id,
+    additionalFieldMetadataIds: [recordIndexGroupFieldMetadataItem?.id],
   });
 
   const recordGroupDefinitions = useAtomComponentSelectorValue(
@@ -91,16 +92,25 @@ export const useRecordIndexGroupCommonQueryVariables = () => {
     recordGroupValues,
   });
 
-  const combinedFilters = combineFilters([
+  const currentViewPresetFilterAsRecordGqlOperationFilter =
+    useCurrentViewPresetFilterAsRecordGqlOperationFilter();
+
+  const combinedFiltersWithoutViewPresetFilter = combineFilters([
     anyFieldFilter,
     requestFilters,
     recordGroupOptionsFilter,
+  ]);
+
+  const combinedFilters = combineFilters([
+    combinedFiltersWithoutViewPresetFilter,
+    currentViewPresetFilterAsRecordGqlOperationFilter,
   ]);
 
   const recordGroupsLimit = visibleRecordGroupDefinitions.length;
 
   return {
     combinedFilters,
+    combinedFiltersWithoutViewPresetFilter,
     recordGqlFields,
     orderBy,
     recordGroupsLimit,

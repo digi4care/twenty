@@ -1,13 +1,15 @@
+import { type FieldManifestOptions } from '@/application/fieldManifestOptionsType';
+import { type FieldPermissionAction } from '@/application/fieldPermissionActionType';
 import { type SyncableEntityOptions } from '@/application/syncableEntityOptionsType';
 import {
   type FieldMetadataDefaultValue,
-  type FieldMetadataOptions,
+  type FieldMetadataFormula,
   type FieldMetadataType,
   type FieldMetadataUniversalSettings,
   type RelationAndMorphRelationFieldMetadataType,
 } from '@/types';
 
-export type RegularFieldManifest<
+type BaseRegularFieldManifest<
   T extends FieldMetadataType = Exclude<
     FieldMetadataType,
     RelationAndMorphRelationFieldMetadataType
@@ -18,25 +20,48 @@ export type RegularFieldManifest<
   label: string;
   description?: string;
   icon?: string;
-  defaultValue?: FieldMetadataDefaultValue<T>;
-  options?: FieldMetadataOptions<T>;
+  options?: FieldManifestOptions<T>;
   universalSettings?: FieldMetadataUniversalSettings<T>;
-  isNullable?: boolean;
-  /**
-   * @deprecated Use defineIndex({ isUnique: true, fields: [...] }) instead.
-   * Indexes are the SDK primitive for uniqueness — they support both single-
-   * and multi-column unique constraints with a single, consistent API. This
-   * field still works but will be removed in a future release.
-   */
+  formula?: Pick<
+    FieldMetadataFormula,
+    'expression' | 'currencyCodeExpression' | 'evaluation'
+  > | null;
+  isUIEditable?: boolean;
+  disabledFieldPermissionActions?: FieldPermissionAction[];
   isUnique?: boolean;
+  isLabelSyncedWithName?: boolean;
+  isSearchable?: boolean;
+  isAuditLogged?: boolean;
   objectUniversalIdentifier: string;
 };
+
+type RegularFieldManifestNullability<T extends FieldMetadataType> =
+  | {
+      defaultValue: FieldMetadataDefaultValue<T>;
+      isNullable?: boolean;
+    }
+  | {
+      defaultValue?: FieldMetadataDefaultValue<T>;
+      isNullable?: true;
+    };
+
+export type RegularFieldManifest<
+  T extends FieldMetadataType = Exclude<
+    FieldMetadataType,
+    RelationAndMorphRelationFieldMetadataType
+  >,
+> = BaseRegularFieldManifest<T> & RegularFieldManifestNullability<T>;
 
 export type RelationFieldManifest<
   T extends RelationAndMorphRelationFieldMetadataType =
     RelationAndMorphRelationFieldMetadataType,
-> = Omit<RegularFieldManifest<T>, 'universalSettings' | 'type'> & {
+> = Omit<
+  BaseRegularFieldManifest<T>,
+  'universalSettings' | 'formula' | 'type'
+> & {
   type: T;
+  isNullable?: boolean;
+  defaultValue?: FieldMetadataDefaultValue<T>;
   relationTargetFieldMetadataUniversalIdentifier: string;
   relationTargetObjectMetadataUniversalIdentifier: string;
   universalSettings: FieldMetadataUniversalSettings<T>;

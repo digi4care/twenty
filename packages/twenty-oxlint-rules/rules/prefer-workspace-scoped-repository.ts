@@ -1,64 +1,24 @@
 import { defineRule } from '@oxlint/plugins';
 
+import { type Equal, type Expect } from 'twenty-shared/testing';
+
+import {
+  STRUCTURAL_EXEMPTIONS,
+  WORKSPACE_SCOPED_EXEMPTIONS,
+} from './prefer-workspace-scoped-repository.exemptions';
+
 export const RULE_NAME = 'prefer-workspace-scoped-repository';
 
-// Entities that legitimately do not carry a workspaceId column.
-const STRUCTURAL_EXEMPTIONS = new Set<string>([
-  'WorkspaceEntity',
-  'UserWorkspaceEntity',
-  'AppTokenEntity',
-  'ApplicationRegistrationEntity',
-
-  'ApplicationVariableEntity',
-  'BillingMeterEntity',
-  'BillingPriceEntity',
-  'BillingProductEntity',
-  'BillingSubscriptionItemEntity',
-  'ConnectedAccountEntity',
-  'ConnectionProviderEntity',
-  'FrontComponentEntity',
-  'LogicFunctionEntity',
-  'MessageFolderEntity',
-  'RolePermissionFlagEntity',
-  'SigningKeyEntity',
-  'UserEntity',
-  'WorkspaceSSOIdentityProviderEntity',
-]);
-
-// Workspace-scoped entities exempted from the wrapper at the call site.
-const WORKSPACE_SCOPED_EXEMPTIONS = new Set<string>([
-  'ApplicationEntity',
-  'ApplicationRegistrationVariableEntity',
-  'CalendarChannelEntity',
-  'CommandMenuItemEntity',
-  'DataSourceEntity',
-  'FieldMetadataEntity',
-  'FieldPermissionEntity',
-  'IndexMetadataEntity',
-  'KeyValuePairEntity',
-  'MessageChannelEntity',
-  'NavigationMenuItemEntity',
-  'ObjectMetadataEntity',
-  'ObjectPermissionEntity',
-  'PageLayoutEntity',
-  'PageLayoutTabEntity',
-  'PageLayoutWidgetEntity',
-  'PermissionFlagEntity',
-  'RoleEntity',
-  'RoleTargetEntity',
-  'RowLevelPermissionPredicateEntity',
-  'RowLevelPermissionPredicateGroupEntity',
-  'SkillEntity',
-  'UpgradeMigrationEntity',
-  'ViewEntity',
-  'ViewFieldEntity',
-  'ViewFieldGroupEntity',
-  'ViewFilterEntity',
-  'ViewFilterGroupEntity',
-  'ViewGroupEntity',
-  'ViewSortEntity',
-  'WebhookEntity',
-]);
+// oxlint-disable-next-line no-unused-vars
+type ExemptionListsAreDisjoint = Expect<
+  Equal<
+    Extract<
+      (typeof STRUCTURAL_EXEMPTIONS)[number],
+      (typeof WORKSPACE_SCOPED_EXEMPTIONS)[number]
+    >,
+    never
+  >
+>;
 
 // Everything else must use @InjectWorkspaceScopedRepository.
 const EXCLUSIONS = new Set<string>([

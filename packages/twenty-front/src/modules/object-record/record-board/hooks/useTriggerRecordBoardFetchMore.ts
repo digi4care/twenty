@@ -116,15 +116,15 @@ export const useTriggerRecordBoardFetchMore = () => {
             ...recordGroupOptionsFilter,
           },
         },
-      });
-
-    store.set(recordBoardCurrentGroupByQueryOffsetCallbackState, newOffset);
+      }).catch(() => null);
 
     if (!isDefined(recordIndexGroupsRecordsGroupByLazyQueryResult)) {
       cleanStateBeforeExit();
 
       return;
     }
+
+    store.set(recordBoardCurrentGroupByQueryOffsetCallbackState, newOffset);
 
     const queryFieldName =
       getGroupByQueryResultGqlFieldName(objectMetadataItem);
@@ -144,9 +144,8 @@ export const useTriggerRecordBoardFetchMore = () => {
 
     for (const recordGroupDefinition of sortedRecordGroupDefinitions) {
       const foundGroupInResult = groups.find(
-        (recordGroup: any) =>
-          (recordGroup.groupByDimensionValues[0] as string) ===
-          recordGroupDefinition.value,
+        (recordGroup) =>
+          recordGroup.groupByDimensionValues[0] === recordGroupDefinition.value,
       );
 
       if (!isDefined(foundGroupInResult)) {

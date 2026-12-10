@@ -1,13 +1,13 @@
 import { useFormContext } from 'react-hook-form';
 
-import { SettingsDataModelPreviewFormCard } from '@/settings/data-model/components/SettingsDataModelPreviewFormCard';
+import { SettingsPreviewCard } from '@/settings/components/SettingsPreviewCard';
 import {
   SettingsDataModelFieldBooleanForm,
   type SettingsDataModelFieldBooleanFormValues,
 } from '@/settings/data-model/fields/forms/boolean/components/SettingsDataModelFieldBooleanForm';
 import { SettingsDataModelFieldPreviewWidget } from '@/settings/data-model/fields/preview/components/SettingsDataModelFieldPreviewWidget';
 import { FieldMetadataType } from 'twenty-shared/types';
-import { type SettingsDataModelFieldEditFormValues } from '~/pages/settings/data-model/SettingsObjectFieldEdit';
+import { type SettingsDataModelFieldEditFormValues } from '@/settings/data-model/types/SettingsDataModelFieldEditFormValues';
 
 type SettingsDataModelFieldBooleanSettingsFormCardProps = {
   existingFieldMetadataId: string;
@@ -26,7 +26,7 @@ export const SettingsDataModelFieldBooleanSettingsFormCard = ({
   >();
 
   return (
-    <SettingsDataModelPreviewFormCard
+    <SettingsPreviewCard
       preview={
         <SettingsDataModelFieldPreviewWidget
           fieldMetadataItem={{
@@ -38,7 +38,7 @@ export const SettingsDataModelFieldBooleanSettingsFormCard = ({
           objectNameSingular={objectNameSingular}
         />
       }
-      form={
+      content={
         <SettingsDataModelFieldBooleanForm
           disabled={disabled}
           existingFieldMetadataId={existingFieldMetadataId}

@@ -20,7 +20,7 @@ const CaptchaTokenSetterEffect = () => {
   const setCaptchaToken = useSetAtomState(captchaTokenState);
 
   useEffect(() => {
-    setCaptchaToken('MOCKED_CAPTCHA_TOKEN');
+    setCaptchaToken({ token: 'MOCKED_CAPTCHA_TOKEN', issuedAt: Date.now() });
   }, [setCaptchaToken]);
 
   return null;
@@ -73,7 +73,7 @@ export type Story = StoryObj<typeof SignInUpWithCaptcha>;
 
 export const Default: Story = {
   play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
+    const canvas = within(canvasElement.ownerDocument.body);
     const continueWithEmailButton = await canvas.findByText(
       'Continue with Email',
       {},

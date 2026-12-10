@@ -1,33 +1,34 @@
 import { Injectable, Logger } from '@nestjs/common';
 
 import {
+  AlreadyExistsException,
   CreateConfigurationSetCommand,
   CreateConfigurationSetEventDestinationCommand,
-  CreateContactListCommand,
   CreateTenantResourceAssociationCommand,
-  GetConfigurationSetCommand,
-  NotFoundException,
   PutEmailIdentityMailFromAttributesCommand,
-  type SESv2Client,
 } from '@aws-sdk/client-sesv2';
 import { type AwsSesDriverConfig } from 'src/engine/core-modules/emailing-domain/drivers/interfaces/driver-config.interface';
 
 import { AWS_SES_EVENT_BUS_NAME } from 'src/engine/core-modules/emailing-domain/drivers/aws-ses/constants/aws-ses-event-bus-name.constant';
 import { AWS_SES_MAIL_FROM_SUBDOMAIN } from 'src/engine/core-modules/emailing-domain/drivers/aws-ses/constants/aws-ses-mail-from-subdomain.constant';
-import { AWS_SES_MARKETING_TOPIC_NAME } from 'src/engine/core-modules/emailing-domain/drivers/aws-ses/constants/aws-ses-marketing-topic-name.constant';
 import { AwsSesClientProvider } from 'src/engine/core-modules/emailing-domain/drivers/aws-ses/providers/aws-ses-client.provider';
+import { AwsSesObservabilityService } from 'src/engine/core-modules/emailing-domain/drivers/aws-ses/services/aws-ses-observability.service';
+import { AwsSesOutboundEventDestinationService } from 'src/engine/core-modules/emailing-domain/drivers/aws-ses/services/aws-ses-outbound-event-destination.service';
 
 type ProvisionWorkspaceInput = {
   tenantName: string;
   configurationSetName: string;
-  contactListName: string;
 };
 
 @Injectable()
 export class AwsSesRegisterDomainService {
   private readonly logger = new Logger(AwsSesRegisterDomainService.name);
 
-  constructor(private readonly awsSesClientProvider: AwsSesClientProvider) {}
+  constructor(
+    private readonly awsSesClientProvider: AwsSesClientProvider,
+    private readonly awsSesObservabilityService: AwsSesObservabilityService,
+    private readonly awsSesOutboundEventDestinationService: AwsSesOutboundEventDestinationService,
+  ) {}
 
   async provisionWorkspaceResources(
     input: ProvisionWorkspaceInput,
@@ -35,68 +36,71 @@ export class AwsSesRegisterDomainService {
   ): Promise<void> {
     const sesClient = this.awsSesClientProvider.getSESClient();
 
-    const isAlreadyProvisioned = await this.isWorkspaceProvisioned(
-      sesClient,
-      input.configurationSetName,
-    );
-
-    if (isAlreadyProvisioned) {
-      return;
-    }
-
     const eventBusArn = `arn:aws:events:${config.region}:${config.accountId}:event-bus/${AWS_SES_EVENT_BUS_NAME}`;
     const configurationSetArn = `arn:aws:ses:${config.region}:${config.accountId}:configuration-set/${input.configurationSetName}`;
 
-    await sesClient.send(
-      new CreateConfigurationSetCommand({
-        ConfigurationSetName: input.configurationSetName,
-        ReputationOptions: { ReputationMetricsEnabled: true },
-        SendingOptions: { SendingEnabled: true },
-        SuppressionOptions: { SuppressedReasons: ['BOUNCE', 'COMPLAINT'] },
-        Tags: [{ Key: 'managed-by', Value: 'twenty' }],
-      }),
-    );
+    await sesClient
+      .send(
+        new CreateConfigurationSetCommand({
+          ConfigurationSetName: input.configurationSetName,
+          ReputationOptions: { ReputationMetricsEnabled: true },
+          SendingOptions: { SendingEnabled: true },
+          SuppressionOptions: { SuppressedReasons: [] },
+          Tags: [{ Key: 'managed-by', Value: 'twenty' }],
+        }),
+      )
+      .catch((error) => {
+        if (!(error instanceof AlreadyExistsException)) {
+          throw error;
+        }
+      });
 
-    await sesClient.send(
-      new CreateConfigurationSetEventDestinationCommand({
-        ConfigurationSetName: input.configurationSetName,
-        EventDestinationName: 'twenty-eventbridge',
-        EventDestination: {
-          Enabled: true,
-          MatchingEventTypes: [
-            'SEND',
-            'DELIVERY',
-            'BOUNCE',
-            'COMPLAINT',
-            'REJECT',
-            'RENDERING_FAILURE',
-            'DELIVERY_DELAY',
-            'SUBSCRIPTION',
-          ],
-          EventBridgeDestination: { EventBusArn: eventBusArn },
-        },
-      }),
-    );
-
-    await sesClient.send(
-      new CreateContactListCommand({
-        ContactListName: input.contactListName,
-        Topics: [
-          {
-            TopicName: AWS_SES_MARKETING_TOPIC_NAME,
-            DisplayName: 'Marketing',
-            DefaultSubscriptionStatus: 'OPT_IN',
+    await sesClient
+      .send(
+        new CreateConfigurationSetEventDestinationCommand({
+          ConfigurationSetName: input.configurationSetName,
+          EventDestinationName: 'twenty-eventbridge',
+          EventDestination: {
+            Enabled: true,
+            MatchingEventTypes: [
+              'SEND',
+              'DELIVERY',
+              'BOUNCE',
+              'COMPLAINT',
+              'REJECT',
+              'RENDERING_FAILURE',
+              'DELIVERY_DELAY',
+              'SUBSCRIPTION',
+            ],
+            EventBridgeDestination: { EventBusArn: eventBusArn },
           },
-        ],
-        Tags: [{ Key: 'managed-by', Value: 'twenty' }],
-      }),
+        }),
+      )
+      .catch((error) => {
+        if (!(error instanceof AlreadyExistsException)) {
+          throw error;
+        }
+      });
+
+    await sesClient
+      .send(
+        new CreateTenantResourceAssociationCommand({
+          TenantName: input.tenantName,
+          ResourceArn: configurationSetArn,
+        }),
+      )
+      .catch((error) => {
+        if (!(error instanceof AlreadyExistsException)) {
+          throw error;
+        }
+      });
+
+    await this.awsSesOutboundEventDestinationService.upsertEventDestinationOrThrow(
+      input.configurationSetName,
     );
 
-    await sesClient.send(
-      new CreateTenantResourceAssociationCommand({
-        TenantName: input.tenantName,
-        ResourceArn: configurationSetArn,
-      }),
+    await this.awsSesObservabilityService.addEventDestination(
+      input.configurationSetName,
     );
 
     this.logger.log(
@@ -116,25 +120,5 @@ export class AwsSesRegisterDomainService {
     );
 
     this.logger.log(`Registered MAIL FROM for domain ${domain}`);
-  }
-
-  private async isWorkspaceProvisioned(
-    sesClient: SESv2Client,
-    configurationSetName: string,
-  ): Promise<boolean> {
-    try {
-      await sesClient.send(
-        new GetConfigurationSetCommand({
-          ConfigurationSetName: configurationSetName,
-        }),
-      );
-
-      return true;
-    } catch (error) {
-      if (error instanceof NotFoundException) {
-        return false;
-      }
-      throw error;
-    }
   }
 }

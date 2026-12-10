@@ -1,8 +1,7 @@
 import { Injectable } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
 
 import { isDefined } from 'twenty-shared/utils';
-import { In, IsNull, Not, Repository } from 'typeorm';
+import { In, IsNull, Not } from 'typeorm';
 
 import { ApiKeyEntity } from 'src/engine/core-modules/api-key/api-key.entity';
 import {
@@ -15,7 +14,6 @@ import { RoleTargetService } from 'src/engine/metadata-modules/role-target/servi
 import { type RoleDTO } from 'src/engine/metadata-modules/role/dtos/role.dto';
 import { RoleEntity } from 'src/engine/metadata-modules/role/role.entity';
 import { fromFlatRoleToRoleDto } from 'src/engine/metadata-modules/role/utils/fromFlatRoleToRoleDto.util';
-import { fromRoleEntityToRoleDto } from 'src/engine/metadata-modules/role/utils/fromRoleEntityToRoleDto.util';
 import { InjectWorkspaceScopedRepository } from 'src/engine/twenty-orm/workspace-scoped-repository/inject-workspace-scoped-repository.decorator';
 import { WorkspaceScopedRepository } from 'src/engine/twenty-orm/workspace-scoped-repository/workspace-scoped-repository';
 import { WorkspaceCacheService } from 'src/engine/workspace-cache/services/workspace-cache.service';
@@ -23,10 +21,10 @@ import { WorkspaceCacheService } from 'src/engine/workspace-cache/services/works
 @Injectable()
 export class ApiKeyRoleService {
   constructor(
-    @InjectRepository(RoleTargetEntity)
-    private readonly roleTargetRepository: Repository<RoleTargetEntity>,
-    @InjectRepository(RoleEntity)
-    private readonly roleRepository: Repository<RoleEntity>,
+    @InjectWorkspaceScopedRepository(RoleTargetEntity)
+    private readonly roleTargetRepository: WorkspaceScopedRepository<RoleTargetEntity>,
+    @InjectWorkspaceScopedRepository(RoleEntity)
+    private readonly roleRepository: WorkspaceScopedRepository<RoleEntity>,
 
     @InjectWorkspaceScopedRepository(ApiKeyEntity)
     private readonly apiKeyRepository: WorkspaceScopedRepository<ApiKeyEntity>,
@@ -141,8 +139,8 @@ export class ApiKeyRoleService {
       );
     }
 
-    const role = await this.roleRepository.findOne({
-      where: { id: roleId, workspaceId },
+    const role = await this.roleRepository.findOne(workspaceId, {
+      where: { id: roleId },
     });
 
     if (!role) {
@@ -159,60 +157,45 @@ export class ApiKeyRoleService {
       );
     }
 
-    const existingRoleTarget = await this.roleTargetRepository.findOne({
-      where: {
-        apiKeyId,
-        roleId,
-        workspaceId,
+    const existingRoleTarget = await this.roleTargetRepository.findOne(
+      workspaceId,
+      {
+        where: {
+          apiKeyId,
+          roleId,
+        },
       },
-    });
+    );
 
     return {
-      roleToAssignIsSameAsCurrentRole: Boolean(existingRoleTarget),
+      roleToAssignIsSameAsCurrentRole: isDefined(existingRoleTarget),
     };
   }
 
-  public async getRolesByApiKeys({
-    apiKeyIds,
-    workspaceId,
-  }: {
-    apiKeyIds: string[];
-    workspaceId: string;
-  }): Promise<Map<string, RoleDTO>> {
-    if (!apiKeyIds.length) {
-      return new Map();
-    }
+  public async getApiKeyAssignableRoles(
+    workspaceId: string,
+  ): Promise<RoleDTO[]> {
+    const { flatRoleMaps } = await this.workspaceCacheService.getOrRecompute(
+      workspaceId,
+      ['flatRoleMaps'],
+    );
 
-    const roleTargets = await this.roleTargetRepository.find({
-      where: {
-        apiKeyId: In(apiKeyIds),
-        workspaceId,
-      },
-      relations: ['role'],
-    });
-
-    const rolesMap = new Map<string, RoleDTO>();
-
-    for (const roleTarget of roleTargets) {
-      if (roleTarget.apiKeyId && roleTarget.role) {
-        rolesMap.set(
-          roleTarget.apiKeyId,
-          fromRoleEntityToRoleDto(roleTarget.role),
-        );
-      }
-    }
-
-    return rolesMap;
+    return Object.values(flatRoleMaps.byUniversalIdentifier)
+      .filter(isDefined)
+      .filter((flatRole) => flatRole.canBeAssignedToApiKeys)
+      .sort((flatRoleA, flatRoleB) =>
+        flatRoleA.label.localeCompare(flatRoleB.label),
+      )
+      .map(fromFlatRoleToRoleDto);
   }
 
   public async getApiKeysAssignedToRole(
     roleId: string,
     workspaceId: string,
   ): Promise<ApiKeyEntity[]> {
-    const roleTargets = await this.roleTargetRepository.find({
+    const roleTargets = await this.roleTargetRepository.find(workspaceId, {
       where: {
         roleId,
-        workspaceId,
         apiKeyId: Not(IsNull()),
       },
     });

@@ -1,6 +1,11 @@
-import { FieldMetadataType, RelationType } from 'twenty-shared/types';
+import { TWENTY_STANDARD_APPLICATION_UNIVERSAL_IDENTIFIER } from 'twenty-shared/application';
+import {
+  FieldMetadataType,
+  IndexType,
+  RelationType,
+} from 'twenty-shared/types';
 
-import { IndexType } from 'src/engine/metadata-modules/index-metadata/types/indexType.types';
+import { getFlatFieldMetadataMock } from 'src/engine/metadata-modules/flat-field-metadata/__mocks__/get-flat-field-metadata.mock';
 import { generateFlatIndexMetadataWithNameOrThrow } from 'src/engine/metadata-modules/index-metadata/utils/generate-flat-index.util';
 import { type UniversalFlatFieldMetadata } from 'src/engine/workspace-manager/workspace-migration/universal-flat-entity/types/universal-flat-field-metadata.type';
 import { type UniversalFlatObjectMetadata } from 'src/engine/workspace-manager/workspace-migration/universal-flat-entity/types/universal-flat-object-metadata.type';
@@ -15,7 +20,8 @@ describe('generateFlatIndexMetadataWithNameOrThrow', () => {
   const companyObject = {
     universalIdentifier: 'obj-company',
     nameSingular: 'company',
-    isCustom: false,
+    applicationUniversalIdentifier:
+      TWENTY_STANDARD_APPLICATION_UNIVERSAL_IDENTIFIER,
   } as UniversalFlatObjectMetadata;
 
   const scalarUniqueField = {
@@ -39,13 +45,14 @@ describe('generateFlatIndexMetadataWithNameOrThrow', () => {
     isUnique: false,
   } as UniversalFlatFieldMetadata;
 
-  const manyToOneRelationField = {
+  const manyToOneRelationField = getFlatFieldMetadataMock({
     universalIdentifier: 'field-account-owner',
+    objectMetadataId: 'obj-company',
     name: 'accountOwner',
     type: FieldMetadataType.RELATION,
     isUnique: false,
     universalSettings: { relationType: RelationType.MANY_TO_ONE },
-  } as unknown as UniversalFlatFieldMetadata;
+  });
 
   const buildIndex = (overrides: {
     universalIdentifier: string;
@@ -61,8 +68,8 @@ describe('generateFlatIndexMetadataWithNameOrThrow', () => {
     objectMetadataUniversalIdentifier: companyObject.universalIdentifier,
     indexType: overrides.indexType,
     indexWhereClause: overrides.indexWhereClause ?? null,
-    isCustom: false,
     isUnique: overrides.isUnique,
+    isSystemSideEffect: false,
     universalFlatIndexFieldMetadatas: overrides.fieldIds.map((id, order) => ({
       createdAt: now,
       updatedAt: now,

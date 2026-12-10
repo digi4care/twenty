@@ -3,6 +3,7 @@ import { msg } from '@lingui/core/macro';
 export const CHART_CONFIGURATION_SETTING_LABELS = {
   SOURCE: msg`Source`,
   DATA_LABELS: msg`Data labels`,
+  CATEGORY_LABELS: msg`Slice names`,
   CENTER_METRIC: msg`Show value in center`,
   COLORS: msg`Colors`,
   FILTER: msg`Filter`,
@@ -25,6 +26,7 @@ export const CHART_CONFIGURATION_SETTING_LABELS = {
   DATE_GRANULARITY_Y: msg`Date granularity`,
   DATE_GRANULARITY: msg`Date granularity`,
   SHOW_LEGEND: msg`Legend`,
+  FORMAT: msg`Format`,
   PREFIX: msg`Prefix`,
   SUFFIX: msg`Suffix`,
   CUMULATIVE: msg`Cumulative`,

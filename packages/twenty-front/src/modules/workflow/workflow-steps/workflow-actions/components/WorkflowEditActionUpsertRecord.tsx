@@ -4,7 +4,7 @@ import { useObjectMetadataSelectHelpers } from '@/object-metadata/hooks/useObjec
 import { formatFieldMetadataItemAsFieldDefinition } from '@/object-metadata/utils/formatFieldMetadataItemAsFieldDefinition';
 import { FormFieldInput } from '@/object-record/record-field/ui/components/FormFieldInput';
 import { FormSingleRecordPicker } from '@/object-record/record-field/ui/form-types/components/FormSingleRecordPicker';
-import { isFieldRelation } from '@/object-record/record-field/ui/types/guards/isFieldRelation';
+import { isFieldRelationManyToOne } from '@/object-record/record-field/ui/types/guards/isFieldRelationManyToOne';
 import { Select } from '@/ui/input/components/Select';
 import { GenericDropdownContentWidth } from '@/ui/layout/dropdown/constants/GenericDropdownContentWidth';
 import { useViewOrDefaultView } from '@/views/hooks/useViewOrDefaultView';
@@ -12,26 +12,24 @@ import { WorkflowFieldsMultiSelect } from '@/workflow/components/WorkflowEditUpd
 import { type WorkflowUpsertRecordAction } from '@/workflow/types/Workflow';
 import { WorkflowStepBody } from '@/workflow/workflow-steps/components/WorkflowStepBody';
 import { WorkflowStepFooter } from '@/workflow/workflow-steps/components/WorkflowStepFooter';
+import {
+  buildUpdatedRecordActionFormData,
+  type RecordActionFormData,
+  type RelationManyToOneField,
+} from '@/workflow/workflow-steps/workflow-actions/utils/buildUpdatedRecordActionFormData';
 import { shouldDisplayFormField } from '@/workflow/workflow-steps/workflow-actions/utils/shouldDisplayFormField';
 import { WorkflowVariablePicker } from '@/workflow/workflow-variables/components/WorkflowVariablePicker';
-import { t } from '@lingui/core/macro';
 import { useEffect, useState } from 'react';
 import { isDefined } from 'twenty-shared/utils';
 import { canObjectBeManagedByAutomation } from 'twenty-shared/workflow';
-import { HorizontalSeparator } from 'twenty-ui/display';
-import { type SelectOption } from 'twenty-ui/input';
+import { Separator } from 'twenty-ui/primitives/layout';
+import { type SelectOption } from 'twenty-ui/primitives/input';
 import { type JsonValue } from 'type-fest';
 import { useDebouncedCallback } from 'use-debounce';
-import { RelationType } from '~/generated-metadata/graphql';
+import { useLingui } from '@lingui/react/macro';
+import { ObjectViewsLoadEffect } from '@/views/components/ObjectViewsLoadEffect';
 
-type RelationManyToOneField = {
-  id: string;
-};
-
-type UpsertRecordFormData = {
-  objectName: string;
-  [field: string]: RelationManyToOneField | JsonValue;
-};
+type UpsertRecordFormData = RecordActionFormData;
 
 type WorkflowEditActionUpsertRecordProps = {
   action: WorkflowUpsertRecordAction;
@@ -76,6 +74,7 @@ export const WorkflowEditActionUpsertRecord = ({
   action,
   actionOptions,
 }: WorkflowEditActionUpsertRecordProps) => {
+  const { t } = useLingui();
   const { getSelectIconPropsFromObjectMetadataItem } =
     useObjectMetadataSelectHelpers();
   const { activeNonSystemObjectMetadataItems } =
@@ -99,7 +98,7 @@ export const WorkflowEditActionUpsertRecord = ({
     ...action.settings.input.objectRecord,
   });
 
-  const isFormDisabled = actionOptions.readonly === true;
+  const isFormDisabled = actionOptions.readonly ?? false;
 
   const objectNameSingular = formData.objectName;
 
@@ -163,20 +162,21 @@ export const WorkflowEditActionUpsertRecord = ({
       return;
     }
 
-    const isFieldRelationManyToOne =
-      isFieldRelation(fieldDefinition) &&
-      fieldDefinition.metadata.relationType === RelationType.MANY_TO_ONE;
+    const newFormData = buildUpdatedRecordActionFormData({
+      formData,
+      fieldName,
+      fieldDefinition,
+      updatedValue,
+    });
 
-    const fieldValue = isFieldRelationManyToOne
-      ? {
-          id: updatedValue,
-        }
-      : updatedValue;
+    setFormData(newFormData);
 
-    const newFormData: UpsertRecordFormData = {
-      ...formData,
-      [fieldName]: fieldValue,
-    };
+    saveAction(newFormData);
+  };
+
+  const handleFieldClear = (fieldName: keyof UpsertRecordFormData) => {
+    const newFormData: UpsertRecordFormData = { ...formData };
+    delete newFormData[fieldName];
 
     setFormData(newFormData);
 
@@ -185,7 +185,7 @@ export const WorkflowEditActionUpsertRecord = ({
 
   const saveAction = useDebouncedCallback(
     async (formData: UpsertRecordFormData) => {
-      if (actionOptions.readonly === true) {
+      if (actionOptions.readonly) {
         return;
       }
 
@@ -213,6 +213,9 @@ export const WorkflowEditActionUpsertRecord = ({
 
   return (
     <>
+      {isDefined(objectMetadataItem) && (
+        <ObjectViewsLoadEffect objectMetadataId={objectMetadataItem.id} />
+      )}
       <WorkflowStepBody>
         <Select
           dropdownId="workflow-upsert-record-object-name"
@@ -232,7 +235,7 @@ export const WorkflowEditActionUpsertRecord = ({
             saveAction(newFormData);
           }}
           withSearchInput
-          dropdownOffset={{ y: 4 }}
+          dropdownSideOffset={4}
           dropdownWidth={GenericDropdownContentWidth.ExtraLarge}
         />
 
@@ -250,12 +253,12 @@ export const WorkflowEditActionUpsertRecord = ({
               }
               placeholder={t`Object unique fields`}
               readonly
-              hint={t`We match on these fields. If a ${objectLabelSingular} already exists, we update it. Otherwise, we create a new one.`}
+              hint={t`We match on these fields. If a ${objectLabelSingular ?? ''} already exists, we update it. Otherwise, we create a new one.`}
               actionType="UPSERT_RECORD"
             />
           )}
 
-        <HorizontalSeparator noMargin />
+        <Separator />
 
         {inlineFieldDefinitions?.map((fieldDefinition) => {
           const isIdField = fieldDefinition.metadata.fieldName === 'id';
@@ -269,6 +272,9 @@ export const WorkflowEditActionUpsertRecord = ({
                 onChange={(recordId) => {
                   handleFieldChange('id', recordId);
                 }}
+                onClear={() => {
+                  handleFieldClear('id');
+                }}
                 objectNameSingulars={
                   isDefined(objectNameSingular) ? [objectNameSingular] : []
                 }
@@ -279,11 +285,7 @@ export const WorkflowEditActionUpsertRecord = ({
             );
           }
 
-          const isFieldRelationManyToOne =
-            isFieldRelation(fieldDefinition) &&
-            fieldDefinition.metadata.relationType === RelationType.MANY_TO_ONE;
-
-          const currentValue = isFieldRelationManyToOne
+          const currentValue = isFieldRelationManyToOne(fieldDefinition)
             ? (
                 formData[
                   fieldDefinition.metadata.fieldName
@@ -298,6 +300,9 @@ export const WorkflowEditActionUpsertRecord = ({
               field={fieldDefinition}
               onChange={(value) => {
                 handleFieldChange(fieldDefinition.metadata.fieldName, value);
+              }}
+              onClear={() => {
+                handleFieldClear(fieldDefinition.metadata.fieldName);
               }}
               VariablePicker={WorkflowVariablePicker}
               readonly={isFormDisabled}

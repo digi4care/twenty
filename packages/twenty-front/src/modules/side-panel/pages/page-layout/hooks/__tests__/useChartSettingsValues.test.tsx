@@ -4,6 +4,7 @@ import { Provider as JotaiProvider } from 'jotai';
 import { type ChartConfiguration } from '@/side-panel/pages/page-layout/types/ChartConfiguration';
 import { CHART_CONFIGURATION_SETTING_IDS } from '@/side-panel/pages/page-layout/types/ChartConfigurationSettingIds';
 import { type TypedBarChartConfiguration } from '@/side-panel/pages/page-layout/types/TypedBarChartConfiguration';
+import { type TypedPieChartConfiguration } from '@/side-panel/pages/page-layout/types/TypedPieChartConfiguration';
 import { type EnrichedObjectMetadataItem } from '@/object-metadata/types/EnrichedObjectMetadataItem';
 import { setTestObjectMetadataItemsInMetadataStore } from '~/testing/utils/setTestObjectMetadataItemsInMetadataStore';
 import {
@@ -11,10 +12,14 @@ import {
   AxisNameDisplay,
   BarChartGroupMode,
   BarChartLayout,
+  ChartNumberFormat,
   FieldMetadataType,
   GraphOrderBy,
+  RelationType,
+  ViewFilterOperand,
   WidgetConfigurationType,
 } from '~/generated-metadata/graphql';
+import { RecordFilterGroupLogicalOperator } from 'twenty-shared/types';
 import { useChartSettingsValues } from '@/side-panel/pages/page-layout/hooks/useChartSettingsValues';
 import { jotaiStore } from '@/ui/utilities/state/jotai/jotaiStore';
 
@@ -79,7 +84,13 @@ const buildBarChartConfiguration = (
     ...overrides,
   }) as TypedBarChartConfiguration;
 
-const renderUseChartSettingsValues = (configuration: ChartConfiguration) => {
+const renderUseChartSettingsValues = ({
+  configuration,
+  connectedDateFilterCount,
+}: {
+  configuration?: ChartConfiguration;
+  connectedDateFilterCount?: number;
+}) => {
   setTestObjectMetadataItemsInMetadataStore(jotaiStore, [
     mockObjectMetadataItem,
   ]);
@@ -89,6 +100,7 @@ const renderUseChartSettingsValues = (configuration: ChartConfiguration) => {
       useChartSettingsValues({
         objectMetadataId: mockObjectMetadataItem.id,
         configuration,
+        connectedDateFilterCount,
       }),
     {
       wrapper: ({ children }) => (
@@ -106,7 +118,9 @@ describe('useChartSettingsValues', () => {
     });
 
     it('should return primary field label for DATA_ON_DISPLAY_X', () => {
-      const { result } = renderUseChartSettingsValues(verticalBarConfig);
+      const { result } = renderUseChartSettingsValues({
+        configuration: verticalBarConfig,
+      });
 
       const value = result.current.getChartSettingsValues(
         CHART_CONFIGURATION_SETTING_IDS.DATA_ON_DISPLAY_X,
@@ -116,7 +130,9 @@ describe('useChartSettingsValues', () => {
     });
 
     it('should return aggregate field with operation for DATA_ON_DISPLAY_Y', () => {
-      const { result } = renderUseChartSettingsValues(verticalBarConfig);
+      const { result } = renderUseChartSettingsValues({
+        configuration: verticalBarConfig,
+      });
 
       const value = result.current.getChartSettingsValues(
         CHART_CONFIGURATION_SETTING_IDS.DATA_ON_DISPLAY_Y,
@@ -126,7 +142,9 @@ describe('useChartSettingsValues', () => {
     });
 
     it('should return object label plural for SOURCE', () => {
-      const { result } = renderUseChartSettingsValues(verticalBarConfig);
+      const { result } = renderUseChartSettingsValues({
+        configuration: verticalBarConfig,
+      });
 
       const value = result.current.getChartSettingsValues(
         CHART_CONFIGURATION_SETTING_IDS.SOURCE,
@@ -136,7 +154,9 @@ describe('useChartSettingsValues', () => {
     });
 
     it('should return sort label for SORT_BY_X', () => {
-      const { result } = renderUseChartSettingsValues(verticalBarConfig);
+      const { result } = renderUseChartSettingsValues({
+        configuration: verticalBarConfig,
+      });
 
       const value = result.current.getChartSettingsValues(
         CHART_CONFIGURATION_SETTING_IDS.PRIMARY_SORT_BY,
@@ -147,7 +167,9 @@ describe('useChartSettingsValues', () => {
     });
 
     it('should return displayDataLabel value for DATA_LABELS', () => {
-      const { result } = renderUseChartSettingsValues(verticalBarConfig);
+      const { result } = renderUseChartSettingsValues({
+        configuration: verticalBarConfig,
+      });
 
       const value = result.current.getChartSettingsValues(
         CHART_CONFIGURATION_SETTING_IDS.DATA_LABELS,
@@ -157,7 +179,9 @@ describe('useChartSettingsValues', () => {
     });
 
     it('should return axis name display option for AXIS_NAME', () => {
-      const { result } = renderUseChartSettingsValues(verticalBarConfig);
+      const { result } = renderUseChartSettingsValues({
+        configuration: verticalBarConfig,
+      });
 
       const value = result.current.getChartSettingsValues(
         CHART_CONFIGURATION_SETTING_IDS.AXIS_NAME,
@@ -176,29 +200,33 @@ describe('useChartSettingsValues', () => {
     });
 
     it('should return SAME primary field label for DATA_ON_DISPLAY_X (no swapping)', () => {
-      const { result } = renderUseChartSettingsValues(horizontalBarConfig);
+      const { result } = renderUseChartSettingsValues({
+        configuration: horizontalBarConfig,
+      });
 
       const value = result.current.getChartSettingsValues(
         CHART_CONFIGURATION_SETTING_IDS.DATA_ON_DISPLAY_X,
       );
 
-      // Critical test: horizontal should return the SAME value as vertical
       expect(value).toBe('Company Name');
     });
 
     it('should return SAME aggregate field for DATA_ON_DISPLAY_Y (no swapping)', () => {
-      const { result } = renderUseChartSettingsValues(horizontalBarConfig);
+      const { result } = renderUseChartSettingsValues({
+        configuration: horizontalBarConfig,
+      });
 
       const value = result.current.getChartSettingsValues(
         CHART_CONFIGURATION_SETTING_IDS.DATA_ON_DISPLAY_Y,
       );
 
-      // Critical test: horizontal should return the SAME value as vertical
       expect(value).toBe('Amount (Sum)');
     });
 
     it('should return SAME sort label for SORT_BY_X (no swapping)', () => {
-      const { result } = renderUseChartSettingsValues(horizontalBarConfig);
+      const { result } = renderUseChartSettingsValues({
+        configuration: horizontalBarConfig,
+      });
 
       const value = result.current.getChartSettingsValues(
         CHART_CONFIGURATION_SETTING_IDS.PRIMARY_SORT_BY,
@@ -218,7 +246,9 @@ describe('useChartSettingsValues', () => {
     });
 
     it('should return primary field label for DATA_ON_DISPLAY_X', () => {
-      const { result } = renderUseChartSettingsValues(verticalBar2DConfig);
+      const { result } = renderUseChartSettingsValues({
+        configuration: verticalBar2DConfig,
+      });
 
       const value = result.current.getChartSettingsValues(
         CHART_CONFIGURATION_SETTING_IDS.DATA_ON_DISPLAY_X,
@@ -228,7 +258,9 @@ describe('useChartSettingsValues', () => {
     });
 
     it('should return secondary field label for GROUP_BY', () => {
-      const { result } = renderUseChartSettingsValues(verticalBar2DConfig);
+      const { result } = renderUseChartSettingsValues({
+        configuration: verticalBar2DConfig,
+      });
 
       const value = result.current.getChartSettingsValues(
         CHART_CONFIGURATION_SETTING_IDS.GROUP_BY,
@@ -238,7 +270,9 @@ describe('useChartSettingsValues', () => {
     });
 
     it('should return secondary sort label for SORT_BY_GROUP_BY_FIELD', () => {
-      const { result } = renderUseChartSettingsValues(verticalBar2DConfig);
+      const { result } = renderUseChartSettingsValues({
+        configuration: verticalBar2DConfig,
+      });
 
       const value = result.current.getChartSettingsValues(
         CHART_CONFIGURATION_SETTING_IDS.SORT_BY_GROUP_BY_FIELD,
@@ -258,7 +292,9 @@ describe('useChartSettingsValues', () => {
     });
 
     it('should return SAME primary field for DATA_ON_DISPLAY_X (no swapping)', () => {
-      const { result } = renderUseChartSettingsValues(horizontalBar2DConfig);
+      const { result } = renderUseChartSettingsValues({
+        configuration: horizontalBar2DConfig,
+      });
 
       const value = result.current.getChartSettingsValues(
         CHART_CONFIGURATION_SETTING_IDS.DATA_ON_DISPLAY_X,
@@ -268,7 +304,9 @@ describe('useChartSettingsValues', () => {
     });
 
     it('should return SAME secondary field for GROUP_BY (no swapping)', () => {
-      const { result } = renderUseChartSettingsValues(horizontalBar2DConfig);
+      const { result } = renderUseChartSettingsValues({
+        configuration: horizontalBar2DConfig,
+      });
 
       const value = result.current.getChartSettingsValues(
         CHART_CONFIGURATION_SETTING_IDS.GROUP_BY,
@@ -286,7 +324,9 @@ describe('useChartSettingsValues', () => {
     });
 
     it('should return field label with subfield label for DATA_ON_DISPLAY_X', () => {
-      const { result } = renderUseChartSettingsValues(configWithSubField);
+      const { result } = renderUseChartSettingsValues({
+        configuration: configWithSubField,
+      });
 
       const value = result.current.getChartSettingsValues(
         CHART_CONFIGURATION_SETTING_IDS.DATA_ON_DISPLAY_X,
@@ -303,7 +343,9 @@ describe('useChartSettingsValues', () => {
         groupMode: BarChartGroupMode.GROUPED,
       });
 
-      const { result } = renderUseChartSettingsValues(config);
+      const { result } = renderUseChartSettingsValues({
+        configuration: config,
+      });
 
       const value = result.current.getChartSettingsValues(
         CHART_CONFIGURATION_SETTING_IDS.STACKED_BARS,
@@ -317,7 +359,9 @@ describe('useChartSettingsValues', () => {
         groupMode: BarChartGroupMode.STACKED,
       });
 
-      const { result } = renderUseChartSettingsValues(config);
+      const { result } = renderUseChartSettingsValues({
+        configuration: config,
+      });
 
       const value = result.current.getChartSettingsValues(
         CHART_CONFIGURATION_SETTING_IDS.STACKED_BARS,
@@ -327,11 +371,61 @@ describe('useChartSettingsValues', () => {
     });
   });
 
+  describe('Filter setting', () => {
+    it('counts the dashboard date filters connected to the chart as rules', () => {
+      const { result } = renderUseChartSettingsValues({
+        configuration: buildBarChartConfiguration({}),
+        connectedDateFilterCount: 2,
+      });
+
+      expect(
+        result.current.getChartSettingsValues(
+          CHART_CONFIGURATION_SETTING_IDS.FILTER,
+        ),
+      ).toBe('2 rules');
+    });
+
+    it('adds the connected dashboard date filters to the record filter rules', () => {
+      const config = buildBarChartConfiguration({
+        filter: {
+          recordFilterGroups: [
+            {
+              id: 'root-group',
+              logicalOperator: RecordFilterGroupLogicalOperator.AND,
+            },
+          ],
+          recordFilters: [
+            {
+              id: 'stage-filter',
+              fieldMetadataId: 'field-stage',
+              operand: ViewFilterOperand.IS,
+              value: 'Won',
+              recordFilterGroupId: 'root-group',
+            },
+          ],
+        },
+      });
+
+      const { result } = renderUseChartSettingsValues({
+        configuration: config,
+        connectedDateFilterCount: 1,
+      });
+
+      expect(
+        result.current.getChartSettingsValues(
+          CHART_CONFIGURATION_SETTING_IDS.FILTER,
+        ),
+      ).toBe('2 rules');
+    });
+  });
+
   describe('Colors setting', () => {
     it('should return undefined when no color is set', () => {
       const config = buildBarChartConfiguration({});
 
-      const { result } = renderUseChartSettingsValues(config);
+      const { result } = renderUseChartSettingsValues({
+        configuration: config,
+      });
 
       const value = result.current.getChartSettingsValues(
         CHART_CONFIGURATION_SETTING_IDS.COLORS,
@@ -345,7 +439,9 @@ describe('useChartSettingsValues', () => {
         color: 'blue',
       });
 
-      const { result } = renderUseChartSettingsValues(config);
+      const { result } = renderUseChartSettingsValues({
+        configuration: config,
+      });
 
       const value = result.current.getChartSettingsValues(
         CHART_CONFIGURATION_SETTING_IDS.COLORS,
@@ -355,9 +451,99 @@ describe('useChartSettingsValues', () => {
     });
   });
 
+  describe('Morph relation group-by', () => {
+    // The collapsed morph field's own id is the first target ('field-owner-company');
+    // the chart stores the per-target id of the other target ('field-owner-person'),
+    // which is only reachable via morphRelations[].sourceFieldMetadata.id.
+    const morphObjectMetadataItem: EnrichedObjectMetadataItem = {
+      id: 'obj-morph',
+      nameSingular: 'opportunity',
+      namePlural: 'opportunities',
+      labelSingular: 'Opportunity',
+      labelPlural: 'Opportunities',
+      fields: [
+        {
+          id: 'field-amount',
+          name: 'amount',
+          label: 'Amount',
+          type: FieldMetadataType.NUMBER,
+        },
+        {
+          id: 'field-owner-company',
+          name: 'owner',
+          label: 'Owner',
+          type: FieldMetadataType.MORPH_RELATION,
+          morphRelations: [
+            {
+              type: RelationType.MANY_TO_ONE,
+              sourceFieldMetadata: { id: 'field-owner-company', name: 'owner' },
+              targetObjectMetadata: { nameSingular: 'company' },
+            },
+            {
+              type: RelationType.MANY_TO_ONE,
+              sourceFieldMetadata: { id: 'field-owner-person', name: 'owner' },
+              targetObjectMetadata: { nameSingular: 'person' },
+            },
+          ],
+        },
+      ],
+    } as EnrichedObjectMetadataItem;
+
+    const renderWithMorphObject = (configuration: ChartConfiguration) => {
+      setTestObjectMetadataItemsInMetadataStore(jotaiStore, [
+        morphObjectMetadataItem,
+      ]);
+
+      return renderHook(
+        () =>
+          useChartSettingsValues({
+            objectMetadataId: morphObjectMetadataItem.id,
+            configuration,
+          }),
+        {
+          wrapper: ({ children }) => (
+            <JotaiProvider store={jotaiStore}>{children}</JotaiProvider>
+          ),
+        },
+      );
+    };
+
+    it('should resolve label when grouping by the collapsed morph target', () => {
+      const config = buildBarChartConfiguration({
+        aggregateFieldMetadataId: 'field-amount',
+        primaryAxisGroupByFieldMetadataId: 'field-owner-company',
+      });
+
+      const { result } = renderWithMorphObject(config);
+
+      const value = result.current.getChartSettingsValues(
+        CHART_CONFIGURATION_SETTING_IDS.DATA_ON_DISPLAY_X,
+      );
+
+      expect(value).toBe('Owner');
+    });
+
+    it('should resolve label when grouping by the non-collapsed morph target', () => {
+      const config = buildBarChartConfiguration({
+        aggregateFieldMetadataId: 'field-amount',
+        primaryAxisGroupByFieldMetadataId: 'field-owner-person',
+      });
+
+      const { result } = renderWithMorphObject(config);
+
+      const value = result.current.getChartSettingsValues(
+        CHART_CONFIGURATION_SETTING_IDS.DATA_ON_DISPLAY_X,
+      );
+
+      expect(value).toBe('Owner');
+    });
+  });
+
   describe('No configuration', () => {
     it('should return undefined function when configuration is undefined', () => {
-      const { result } = renderUseChartSettingsValues(undefined as any);
+      const { result } = renderUseChartSettingsValues({
+        configuration: undefined,
+      });
 
       const value = result.current.getChartSettingsValues(
         CHART_CONFIGURATION_SETTING_IDS.SOURCE,
@@ -373,7 +559,9 @@ describe('useChartSettingsValues', () => {
         primaryAxisGroupByFieldMetadataId: 'non-existent-field-id',
       });
 
-      const { result } = renderUseChartSettingsValues(config);
+      const { result } = renderUseChartSettingsValues({
+        configuration: config,
+      });
 
       const value = result.current.getChartSettingsValues(
         CHART_CONFIGURATION_SETTING_IDS.DATA_ON_DISPLAY_X,
@@ -387,7 +575,9 @@ describe('useChartSettingsValues', () => {
         aggregateFieldMetadataId: 'non-existent-aggregate-field',
       });
 
-      const { result } = renderUseChartSettingsValues(config);
+      const { result } = renderUseChartSettingsValues({
+        configuration: config,
+      });
 
       const value = result.current.getChartSettingsValues(
         CHART_CONFIGURATION_SETTING_IDS.DATA_ON_DISPLAY_Y,
@@ -401,7 +591,9 @@ describe('useChartSettingsValues', () => {
         secondaryAxisGroupByFieldMetadataId: 'non-existent-secondary-field',
       });
 
-      const { result } = renderUseChartSettingsValues(config);
+      const { result } = renderUseChartSettingsValues({
+        configuration: config,
+      });
 
       const value = result.current.getChartSettingsValues(
         CHART_CONFIGURATION_SETTING_IDS.GROUP_BY,
@@ -444,7 +636,9 @@ describe('useChartSettingsValues', () => {
         primaryAxisOrderBy: null,
       });
 
-      const { result } = renderUseChartSettingsValues(config);
+      const { result } = renderUseChartSettingsValues({
+        configuration: config,
+      });
 
       const value = result.current.getChartSettingsValues(
         CHART_CONFIGURATION_SETTING_IDS.PRIMARY_SORT_BY,
@@ -459,7 +653,9 @@ describe('useChartSettingsValues', () => {
         secondaryAxisOrderBy: null,
       });
 
-      const { result } = renderUseChartSettingsValues(config);
+      const { result } = renderUseChartSettingsValues({
+        configuration: config,
+      });
 
       const value = result.current.getChartSettingsValues(
         CHART_CONFIGURATION_SETTING_IDS.SORT_BY_GROUP_BY_FIELD,
@@ -475,7 +671,9 @@ describe('useChartSettingsValues', () => {
         axisNameDisplay: undefined as any,
       });
 
-      const { result } = renderUseChartSettingsValues(config);
+      const { result } = renderUseChartSettingsValues({
+        configuration: config,
+      });
 
       const value = result.current.getChartSettingsValues(
         CHART_CONFIGURATION_SETTING_IDS.AXIS_NAME,
@@ -492,7 +690,9 @@ describe('useChartSettingsValues', () => {
         primaryAxisGroupBySubFieldName: null,
       });
 
-      const { result } = renderUseChartSettingsValues(config);
+      const { result } = renderUseChartSettingsValues({
+        configuration: config,
+      });
 
       const value = result.current.getChartSettingsValues(
         CHART_CONFIGURATION_SETTING_IDS.DATA_ON_DISPLAY_X,
@@ -507,7 +707,9 @@ describe('useChartSettingsValues', () => {
         primaryAxisGroupBySubFieldName: 'invalidSubField' as any,
       });
 
-      const { result } = renderUseChartSettingsValues(config);
+      const { result } = renderUseChartSettingsValues({
+        configuration: config,
+      });
 
       const value = result.current.getChartSettingsValues(
         CHART_CONFIGURATION_SETTING_IDS.DATA_ON_DISPLAY_X,
@@ -526,7 +728,9 @@ describe('useChartSettingsValues', () => {
         secondaryAxisGroupByFieldMetadataId: null,
       });
 
-      const { result } = renderUseChartSettingsValues(horizontalConfig);
+      const { result } = renderUseChartSettingsValues({
+        configuration: horizontalConfig,
+      });
 
       const value = result.current.getChartSettingsValues(
         CHART_CONFIGURATION_SETTING_IDS.DATA_ON_DISPLAY_X,
@@ -560,12 +764,13 @@ describe('useChartSettingsValues', () => {
         layout: BarChartLayout.HORIZONTAL,
       });
 
-      const { result: verticalResult } =
-        renderUseChartSettingsValues(verticalConfig);
-      const { result: horizontalResult } =
-        renderUseChartSettingsValues(horizontalConfig);
+      const { result: verticalResult } = renderUseChartSettingsValues({
+        configuration: verticalConfig,
+      });
+      const { result: horizontalResult } = renderUseChartSettingsValues({
+        configuration: horizontalConfig,
+      });
 
-      // Test all setting IDs return IDENTICAL values
       const settingIds = [
         CHART_CONFIGURATION_SETTING_IDS.SOURCE,
         CHART_CONFIGURATION_SETTING_IDS.DATA_ON_DISPLAY_X,
@@ -585,6 +790,76 @@ describe('useChartSettingsValues', () => {
 
         expect(verticalValue).toEqual(horizontalValue);
       });
+    });
+  });
+
+  describe('Number format setting', () => {
+    it('should return the Full label for FORMAT when numberFormat is set on a bar chart', () => {
+      const config = buildBarChartConfiguration({
+        numberFormat: ChartNumberFormat.FULL,
+      });
+
+      const { result } = renderUseChartSettingsValues({
+        configuration: config,
+      });
+
+      const value = result.current.getChartSettingsValues(
+        CHART_CONFIGURATION_SETTING_IDS.FORMAT,
+      );
+
+      expect(value).toBe('Full');
+    });
+
+    it('should return the default format label for FORMAT when numberFormat is not set', () => {
+      const { result } = renderUseChartSettingsValues({
+        configuration: buildBarChartConfiguration({}),
+      });
+
+      const value = result.current.getChartSettingsValues(
+        CHART_CONFIGURATION_SETTING_IDS.FORMAT,
+      );
+
+      expect(value).toBe('Short');
+    });
+  });
+
+  describe('Slice names setting', () => {
+    const buildPieChartConfiguration = (
+      overrides: Partial<TypedPieChartConfiguration>,
+    ): TypedPieChartConfiguration =>
+      ({
+        __typename: 'PieChartConfiguration',
+        configurationType: WidgetConfigurationType.PIE_CHART,
+        aggregateFieldMetadataId: 'field-amount',
+        aggregateOperation: AggregateOperations.SUM,
+        groupByFieldMetadataId: 'field-stage',
+        ...overrides,
+      }) as TypedPieChartConfiguration;
+
+    it('should return displayCategoryLabel for CATEGORY_LABELS on a pie chart', () => {
+      const { result } = renderUseChartSettingsValues({
+        configuration: buildPieChartConfiguration({
+          displayCategoryLabel: true,
+        }),
+      });
+
+      expect(
+        result.current.getChartSettingsValues(
+          CHART_CONFIGURATION_SETTING_IDS.CATEGORY_LABELS,
+        ),
+      ).toBe(true);
+    });
+
+    it('should leave CATEGORY_LABELS unset when the pie chart has no value', () => {
+      const { result } = renderUseChartSettingsValues({
+        configuration: buildPieChartConfiguration({}),
+      });
+
+      expect(
+        result.current.getChartSettingsValues(
+          CHART_CONFIGURATION_SETTING_IDS.CATEGORY_LABELS,
+        ),
+      ).toBeUndefined();
     });
   });
 });

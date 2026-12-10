@@ -1,29 +1,37 @@
+import { isString } from '@sniptt/guards';
+import { isPlainObject, isValidUuid } from 'twenty-shared/utils';
 import { msg } from '@lingui/core/macro';
 
 import {
   WorkflowVersionStatus,
-  type WorkflowVersionWorkspaceEntity,
-} from 'src/modules/workflow/common/standard-objects/workflow-version.workspace-entity';
-import { type WorkflowWorkspaceEntity } from 'src/modules/workflow/common/standard-objects/workflow.workspace-entity';
-import {
-  type WorkflowAction,
-  WorkflowActionType,
-} from 'src/modules/workflow/workflow-executor/workflow-actions/types/workflow-action.type';
+  type WorkflowVersionEntity,
+} from 'src/engine/core-modules/workflow/entities/workflow-version.entity';
+import { WorkflowActionType } from 'twenty-shared/workflow';
+import { type WorkflowAction } from 'src/modules/workflow/workflow-executor/workflow-actions/types/workflow-action.type';
 import {
   WorkflowTriggerException,
   WorkflowTriggerExceptionCode,
 } from 'src/modules/workflow/workflow-trigger/exceptions/workflow-trigger.exception';
-import { WorkflowTriggerType } from 'src/modules/workflow/workflow-trigger/types/workflow-trigger.type';
+import {
+  type WorkflowTrigger,
+  WorkflowTriggerType,
+} from 'src/modules/workflow/workflow-trigger/types/workflow-trigger.type';
+import { assertWaitForEventStepIsValid } from 'src/modules/workflow/workflow-trigger/utils/assert-wait-for-event-step-is-valid.util';
 import { assertFormStepIsValid } from 'src/modules/workflow/workflow-trigger/utils/assert-form-step-is-valid.util';
 
-export function assertVersionCanBeActivated(
-  workflowVersion: WorkflowVersionWorkspaceEntity,
-  workflow: WorkflowWorkspaceEntity,
-) {
-  assertVersionIsValid(workflowVersion);
+type ActivatableWorkflowVersion = Pick<
+  WorkflowVersionEntity,
+  'id' | 'status' | 'steps'
+> & { trigger: WorkflowTrigger | null };
 
-  const isLastPublishedVersion =
-    workflow.lastPublishedVersionId === workflowVersion.id;
+export function assertVersionCanBeActivated({
+  workflowVersion,
+  isLastPublishedVersion,
+}: {
+  workflowVersion: ActivatableWorkflowVersion;
+  isLastPublishedVersion: boolean;
+}) {
+  assertVersionIsValid(workflowVersion);
 
   const isDraft = workflowVersion.status === WorkflowVersionStatus.DRAFT;
 
@@ -42,7 +50,7 @@ export function assertVersionCanBeActivated(
   }
 }
 
-function assertVersionIsValid(workflowVersion: WorkflowVersionWorkspaceEntity) {
+function assertVersionIsValid(workflowVersion: ActivatableWorkflowVersion) {
   if (!workflowVersion.trigger) {
     throw new WorkflowTriggerException(
       'Workflow version does not contain trigger',
@@ -85,7 +93,7 @@ function assertVersionIsValid(workflowVersion: WorkflowVersionWorkspaceEntity) {
 
 function assertTriggerSettingsAreValid(
   triggerType: WorkflowTriggerType,
-  // oxlint-disable-next-line @typescripttypescript/no-explicit-any
+  // oxlint-disable-next-line typescript/no-explicit-any
   settings: any,
 ) {
   switch (triggerType) {
@@ -98,6 +106,9 @@ function assertTriggerSettingsAreValid(
     case WorkflowTriggerType.CRON:
       assertCronTriggerSettingsAreValid(settings);
       break;
+    case WorkflowTriggerType.APP_EVENT:
+      assertAppEventTriggerSettingsAreValid(settings);
+      break;
     default:
       throw new WorkflowTriggerException(
         'Invalid trigger type for enabling workflow trigger',
@@ -109,7 +120,26 @@ function assertTriggerSettingsAreValid(
   }
 }
 
-// oxlint-disable-next-line @typescripttypescript/no-explicit-any
+function assertAppEventTriggerSettingsAreValid(settings: unknown) {
+  const eventUniversalIdentifier = isPlainObject(settings)
+    ? settings.eventUniversalIdentifier
+    : undefined;
+
+  if (
+    !isString(eventUniversalIdentifier) ||
+    !isValidUuid(eventUniversalIdentifier)
+  ) {
+    throw new WorkflowTriggerException(
+      'No event for app event trigger',
+      WorkflowTriggerExceptionCode.INVALID_WORKFLOW_TRIGGER,
+      {
+        userFriendlyMessage: msg`Choose the app event that starts the workflow`,
+      },
+    );
+  }
+}
+
+// oxlint-disable-next-line typescript/no-explicit-any
 function assertCronTriggerSettingsAreValid(settings: any) {
   if (!settings?.type) {
     throw new WorkflowTriggerException(
@@ -251,7 +281,7 @@ function assertCronTriggerSettingsAreValid(settings: any) {
   }
 }
 
-// oxlint-disable-next-line @typescripttypescript/no-explicit-any
+// oxlint-disable-next-line typescript/no-explicit-any
 function assertDatabaseEventTriggerSettingsAreValid(settings: any) {
   if (!settings?.eventName) {
     throw new WorkflowTriggerException(
@@ -268,6 +298,9 @@ function assertStepIsValid(step: WorkflowAction) {
   switch (step.type) {
     case WorkflowActionType.FORM:
       assertFormStepIsValid(step.settings);
+      break;
+    case WorkflowActionType.WAIT_FOR_EVENT:
+      assertWaitForEventStepIsValid(step.settings);
       break;
     default:
       break;

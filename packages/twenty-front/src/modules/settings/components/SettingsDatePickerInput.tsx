@@ -1,6 +1,6 @@
 import { styled } from '@linaria/react';
 import { useLingui } from '@lingui/react/macro';
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { Temporal } from 'temporal-polyfill';
 import {
   autoUpdate,
@@ -10,17 +10,16 @@ import {
   useFloating,
 } from '@floating-ui/react';
 
-import {
-  DateTimePicker,
-  MONTH_AND_YEAR_DROPDOWN_MONTH_SELECT_ID,
-  MONTH_AND_YEAR_DROPDOWN_YEAR_SELECT_ID,
-} from '@/ui/input/components/internal/date/components/DateTimePicker';
+import { DateTimePicker } from '@/ui/input/components/internal/date/components/DateTimePicker';
+import { useIsDatePickerDropdownOpen } from '@/ui/input/components/internal/date/hooks/useIsDatePickerDropdownOpen';
 import { useUserTimezone } from '@/ui/input/components/internal/date/hooks/useUserTimezone';
 import { OverlayContainer } from '@/ui/layout/overlay/components/OverlayContainer';
+import { StyledOverlayPortalLayer } from '@/ui/layout/overlay/components/StyledOverlayPortalLayer';
+import { ParentClickOutsideIdContext } from '@/ui/utilities/pointer-event/contexts/ParentClickOutsideIdContext';
 import { useListenClickOutside } from '@/ui/utilities/pointer-event/hooks/useListenClickOutside';
 import { isDefined } from 'twenty-shared/utils';
-import { IconCalendar } from 'twenty-ui/display';
-import { themeCssVariables } from 'twenty-ui/theme-constants';
+import { IconCalendar } from 'twenty-ui/icon';
+import { themeCssVariables } from 'twenty-ui/theme';
 
 const SETTINGS_DATE_PICKER_CLICK_OUTSIDE_ID = 'settings-date-picker-floating';
 
@@ -62,27 +61,31 @@ const StyledIconContainer = styled.div`
   display: flex;
 `;
 
-const StyledFloatingContainer = styled.div`
-  z-index: 1000;
-`;
-
-export type SettingsDatePickerInputProps = {
-  label: string;
+type SettingsDatePickerInputProps = {
+  label?: string;
+  instanceId?: string;
   value: Date | undefined;
   onChange: (date: Date | undefined) => void;
   placeholder?: string;
+  isInModal?: boolean;
 };
 
 export const SettingsDatePickerInput = ({
   label,
+  instanceId,
   value,
   onChange,
   placeholder,
+  isInModal = false,
 }: SettingsDatePickerInputProps) => {
   const { t } = useLingui();
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const { userTimezone } = useUserTimezone();
+  const generatedId = useId();
+
+  const pickerInstanceId = instanceId ?? label ?? generatedId;
+  const dateTimePickerInstanceId = `settings-date-picker-${pickerInstanceId}`;
 
   const { refs, floatingStyles } = useFloating({
     open: isOpen,
@@ -95,16 +98,20 @@ export const SettingsDatePickerInput = ({
     setIsOpen(false);
   };
 
+  const { isDatePickerDropdownOpen } = useIsDatePickerDropdownOpen();
+
   useListenClickOutside({
     refs: [containerRef],
-    listenerId: `settings-date-picker-${label}`,
-    callback: handleClose,
+    listenerId: dateTimePickerInstanceId,
+    callback: () => {
+      if (isDatePickerDropdownOpen(dateTimePickerInstanceId)) {
+        return;
+      }
+
+      handleClose();
+    },
     enabled: isOpen,
-    excludedClickOutsideIds: [
-      SETTINGS_DATE_PICKER_CLICK_OUTSIDE_ID,
-      MONTH_AND_YEAR_DROPDOWN_MONTH_SELECT_ID,
-      MONTH_AND_YEAR_DROPDOWN_YEAR_SELECT_ID,
-    ],
+    excludedClickOutsideIds: [SETTINGS_DATE_PICKER_CLICK_OUTSIDE_ID],
   });
 
   const handleDateTimeChange = (newDateTime: Temporal.ZonedDateTime | null) => {
@@ -113,7 +120,8 @@ export const SettingsDatePickerInput = ({
     }
   };
 
-  const handleDateTimeClose = (_newDateTime: Temporal.ZonedDateTime | null) => {
+  const handleDateTimeClose = (newDateTime: Temporal.ZonedDateTime | null) => {
+    handleDateTimeChange(newDateTime);
     handleClose();
   };
 
@@ -145,7 +153,7 @@ export const SettingsDatePickerInput = ({
 
   return (
     <StyledInputContainer ref={containerRef}>
-      <StyledLabel>{label}</StyledLabel>
+      {label && <StyledLabel>{label}</StyledLabel>}
       <StyledInput
         ref={refs.setReference}
         hasValue={isDefined(value)}
@@ -158,22 +166,27 @@ export const SettingsDatePickerInput = ({
       </StyledInput>
       {isOpen && (
         <FloatingPortal>
-          <StyledFloatingContainer
+          <StyledOverlayPortalLayer
             ref={refs.setFloating}
             style={floatingStyles}
             data-click-outside-id={SETTINGS_DATE_PICKER_CLICK_OUTSIDE_ID}
+            isAboveModal={isInModal}
           >
             <OverlayContainer>
-              <DateTimePicker
-                instanceId={`settings-date-picker-${label}`}
-                date={zonedDateTime}
-                onChange={handleDateTimeChange}
-                onClose={handleDateTimeClose}
-                onClear={handleClear}
-                clearable
-              />
+              <ParentClickOutsideIdContext.Provider
+                value={SETTINGS_DATE_PICKER_CLICK_OUTSIDE_ID}
+              >
+                <DateTimePicker
+                  instanceId={dateTimePickerInstanceId}
+                  date={zonedDateTime}
+                  onChange={handleDateTimeChange}
+                  onClose={handleDateTimeClose}
+                  onClear={handleClear}
+                  clearable
+                />
+              </ParentClickOutsideIdContext.Provider>
             </OverlayContainer>
-          </StyledFloatingContainer>
+          </StyledOverlayPortalLayer>
         </FloatingPortal>
       )}
     </StyledInputContainer>

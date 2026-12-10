@@ -7,7 +7,6 @@ import {
   ObjectRecordUpsertEvent,
   type ObjectRecordDiff,
 } from 'twenty-shared/database-events';
-import { STANDARD_OBJECTS } from 'twenty-shared/metadata';
 import {
   assertUnreachable,
   isDefined,
@@ -16,15 +15,19 @@ import {
 
 import type { ObjectLiteral } from 'typeorm';
 
-import { DatabaseEventAction } from 'src/engine/api/graphql/graphql-query-runner/enums/database-event-action';
-import { type RawAuthContext } from 'src/engine/core-modules/auth/types/auth-context.type';
-import { objectRecordChangedValues } from 'src/engine/core-modules/event-emitter/utils/object-record-changed-values';
+import { DatabaseEventAction } from 'src/engine/workspace-event-emitter/enums/database-event-action';
+import { findEventActorFromAuthContext } from 'src/engine/core-modules/actor/utils/find-event-actor-from-auth-context.util';
+import { type WorkspaceAuthContext } from 'src/engine/core-modules/auth/types/workspace-auth-context.type';
+import {
+  computeUpdatedFieldsFromDiff,
+  objectRecordChangedValues,
+} from 'src/engine/core-modules/event-emitter/utils/object-record-changed-values';
 import { type FlatEntityMaps } from 'src/engine/metadata-modules/flat-entity/types/flat-entity-maps.type';
-import { type FlatFieldMetadata } from 'src/engine/metadata-modules/flat-field-metadata/types/flat-field-metadata.type';
+import { type OrmFlatFieldMetadata } from 'src/engine/metadata-modules/flat-field-metadata/types/orm-flat-field-metadata.type';
 import type { FlatObjectMetadata } from 'src/engine/metadata-modules/flat-object-metadata/types/flat-object-metadata.type';
 import {
-  TwentyORMException,
-  TwentyORMExceptionCode,
+  TwentyOrmException,
+  TwentyOrmExceptionCode,
 } from 'src/engine/twenty-orm/exceptions/twenty-orm.exception';
 import { type DatabaseBatchEventInput } from 'src/engine/workspace-event-emitter/workspace-event-emitter';
 
@@ -41,20 +44,17 @@ export const formatTwentyOrmEventToDatabaseBatchEvent = <
 }: {
   action: DatabaseEventAction;
   objectMetadataItem: FlatObjectMetadata;
-  flatFieldMetadataMaps: FlatEntityMaps<FlatFieldMetadata>;
+  flatFieldMetadataMaps: FlatEntityMaps<OrmFlatFieldMetadata>;
   workspaceId: string;
-  authContext?: RawAuthContext;
+  authContext?: WorkspaceAuthContext;
   recordsAfter?: T[];
   recordsBefore?: T[];
 }): DatabaseBatchEventInput<T, DatabaseEventAction> | undefined => {
-  if (
-    objectMetadataItem.universalIdentifier ===
-    STANDARD_OBJECTS.timelineActivity.universalIdentifier
-  ) {
-    return;
-  }
-
   const objectMetadataNameSingular = objectMetadataItem.nameSingular;
+  const eventAuthor = {
+    ...buildEventAuthorIds(authContext),
+    actor: findEventActorFromAuthContext(authContext),
+  };
 
   let events: (
     | ObjectRecordDeleteEvent<T>
@@ -81,9 +81,7 @@ export const formatTwentyOrmEventToDatabaseBatchEvent = <
         recordsAfter?.map((recordAfter) => {
           const event = new ObjectRecordCreateEvent<T>();
 
-          event.userId = authContext?.user?.id;
-          event.userWorkspaceId = authContext?.userWorkspaceId;
-          event.workspaceMemberId = authContext?.workspaceMemberId;
+          Object.assign(event, eventAuthor);
           event.recordId = recordAfter.id;
           event.properties = { after: recordAfter };
 
@@ -123,9 +121,9 @@ export const formatTwentyOrmEventToDatabaseBatchEvent = <
           );
 
           if (!isDefined(correspondingRecordBefore)) {
-            throw new TwentyORMException(
+            throw new TwentyOrmException(
               `Record mismatch detected while computing event data for ${action.toUpperCase()} action`,
-              TwentyORMExceptionCode.ORM_EVENT_DATA_CORRUPTED,
+              TwentyOrmExceptionCode.ORM_EVENT_DATA_CORRUPTED,
             );
           }
 
@@ -136,16 +134,18 @@ export const formatTwentyOrmEventToDatabaseBatchEvent = <
             flatFieldMetadataMaps,
           ) as Partial<ObjectRecordDiff<T>>;
 
-          const updatedFields = Object.keys(diff);
+          const updatedFields = computeUpdatedFieldsFromDiff(
+            diff,
+            objectMetadataItem,
+            flatFieldMetadataMaps,
+          );
 
           if (updatedFields.length === 0) {
             return;
           }
 
           const eventPayload = {
-            userId: authContext?.user?.id,
-            userWorkspaceId: authContext?.userWorkspaceId,
-            workspaceMemberId: authContext?.workspaceMemberId,
+            ...eventAuthor,
             recordId: recordAfter.id,
             properties: {
               before: correspondingRecordBefore,
@@ -154,9 +154,9 @@ export const formatTwentyOrmEventToDatabaseBatchEvent = <
               diff,
             },
           } satisfies
-            | ObjectRecordUpdateEvent<T>
-            | ObjectRecordDeleteEvent<T>
-            | ObjectRecordRestoreEvent<T>;
+            | Omit<ObjectRecordUpdateEvent<T>, 'eventId'>
+            | Omit<ObjectRecordDeleteEvent<T>, 'eventId'>
+            | Omit<ObjectRecordRestoreEvent<T>, 'eventId'>;
 
           switch (action) {
             case DatabaseEventAction.DELETED:
@@ -193,11 +193,11 @@ export const formatTwentyOrmEventToDatabaseBatchEvent = <
       events = recordsBefore.map((recordBefore) => {
         const event = new ObjectRecordDestroyEvent<T>();
 
-        event.userId = authContext?.user?.id;
-        event.userWorkspaceId = authContext?.userWorkspaceId;
-        event.workspaceMemberId = authContext?.workspaceMemberId;
+        Object.assign(event, eventAuthor);
         event.recordId = recordBefore.id;
-        event.properties = { before: recordBefore };
+        event.properties = {
+          before: recordBefore,
+        };
 
         return event;
       });
@@ -215,26 +215,25 @@ export const formatTwentyOrmEventToDatabaseBatchEvent = <
       events = recordsAfter.map((recordAfter) => {
         const event = new ObjectRecordUpsertEvent<T>();
 
-        event.userId = authContext?.user?.id;
-        event.userWorkspaceId = authContext?.userWorkspaceId;
-        event.workspaceMemberId = authContext?.workspaceMemberId;
+        Object.assign(event, eventAuthor);
         event.recordId = recordAfter.id;
 
         const correspondingRecordBefore = recordsBefore?.find(
           (recordBeforeToFind) => recordBeforeToFind.id === recordAfter.id,
         );
 
-        let updatedFields;
-        let diff;
-
-        diff = objectRecordChangedValues(
+        const diff = objectRecordChangedValues(
           correspondingRecordBefore ?? {},
           recordAfter,
           objectMetadataItem,
           flatFieldMetadataMaps,
         ) as Partial<ObjectRecordDiff<T>>;
 
-        updatedFields = Object.keys(diff);
+        const updatedFields = computeUpdatedFieldsFromDiff(
+          diff,
+          objectMetadataItem,
+          flatFieldMetadataMaps,
+        );
 
         event.properties = {
           after: recordAfter,
@@ -266,3 +265,20 @@ export const formatTwentyOrmEventToDatabaseBatchEvent = <
     workspaceId,
   };
 };
+
+const buildEventAuthorIds = (
+  authContext: WorkspaceAuthContext | undefined,
+) => ({
+  userId:
+    isDefined(authContext) && 'user' in authContext
+      ? authContext.user?.id
+      : undefined,
+  userWorkspaceId:
+    isDefined(authContext) && 'userWorkspaceId' in authContext
+      ? authContext.userWorkspaceId
+      : undefined,
+  workspaceMemberId:
+    isDefined(authContext) && 'workspaceMemberId' in authContext
+      ? authContext.workspaceMemberId
+      : undefined,
+});

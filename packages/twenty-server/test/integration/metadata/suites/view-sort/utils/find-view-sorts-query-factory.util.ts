@@ -6,10 +6,10 @@ export const findViewSortsQueryFactory = ({
   viewId,
 }: {
   gqlFields?: string;
-  viewId: string;
+  viewId?: string;
 }) => ({
   query: gql`
-    query GetViewSorts($viewId: UUID!) {
+    query GetViewSorts($viewId: String) {
       getViewSorts(viewId: $viewId) {
         ${gqlFields}
       }

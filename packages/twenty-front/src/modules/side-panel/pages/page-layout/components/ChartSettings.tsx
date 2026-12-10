@@ -1,3 +1,7 @@
+import { dashboardDraftDateFiltersComponentSelector } from '@/page-layout/dashboard-filters/states/selectors/dashboardDraftDateFiltersComponentSelector';
+import { useAtomComponentSelectorValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentSelectorValue';
+import { useIsFeatureEnabled } from '@/workspace/hooks/useIsFeatureEnabled';
+import { FeatureFlagKey } from '~/generated-metadata/graphql';
 import { SidePanelGroup } from '@/side-panel/components/SidePanelGroup';
 import { SidePanelList } from '@/side-panel/components/SidePanelList';
 import { useUpdateSidePanelPageInfo } from '@/side-panel/hooks/useUpdateSidePanelPageInfo';
@@ -7,7 +11,7 @@ import { ChartTypeSelectionSection } from '@/side-panel/pages/page-layout/compon
 import { CHART_SETTINGS_HEADINGS } from '@/side-panel/pages/page-layout/constants/ChartSettingsHeadings';
 import { GRAPH_TYPE_INFORMATION } from '@/side-panel/pages/page-layout/constants/GraphTypeInformation';
 import { useChartSettingsValues } from '@/side-panel/pages/page-layout/hooks/useChartSettingsValues';
-import { usePageLayoutIdFromContextStore } from '@/side-panel/pages/page-layout/hooks/usePageLayoutIdFromContextStore';
+import { usePageLayoutSidePanelTarget } from '@/side-panel/pages/page-layout/hooks/usePageLayoutSidePanelTarget';
 import { useUpdateCurrentWidgetConfig } from '@/side-panel/pages/page-layout/hooks/useUpdateCurrentWidgetConfig';
 import { useGetConfigToUpdateAfterGraphTypeChange } from '@/side-panel/pages/page-layout/hooks/useUpdateGraphTypeConfig';
 import { CHART_CONFIGURATION_SETTING_IDS } from '@/side-panel/pages/page-layout/types/ChartConfigurationSettingIds';
@@ -16,14 +20,15 @@ import { useObjectMetadataItems } from '@/object-metadata/hooks/useObjectMetadat
 import { hasWidgetTooManyGroupsComponentState } from '@/page-layout/widgets/graph/states/hasWidgetTooManyGroupsComponentState';
 import { useAtomComponentState } from '@/ui/utilities/state/jotai/hooks/useAtomComponentState';
 import { styled } from '@linaria/react';
-import { t } from '@lingui/core/macro';
 import { isFieldMetadataDateKind } from 'twenty-shared/utils';
 
 import { GraphType } from '@/side-panel/pages/page-layout/types/GraphType';
 import { assertChartWidgetOrThrow } from '@/side-panel/pages/page-layout/utils/assertChartWidgetOrThrow';
+import { getChartDashboardDateFilterRules } from '@/side-panel/pages/page-layout/utils/getChartDashboardDateFilterRules';
 import { getCurrentGraphTypeFromConfig } from '@/side-panel/pages/page-layout/utils/getCurrentGraphTypeFromConfig';
 import { isWidgetConfigurationOfType } from '@/side-panel/pages/page-layout/utils/isWidgetConfigurationOfType';
 import { type PageLayoutWidget } from '@/page-layout/types/PageLayoutWidget';
+import { useLingui } from '@lingui/react/macro';
 
 const StyledSidePanelContainer = styled.div`
   display: flex;
@@ -33,8 +38,9 @@ const StyledSidePanelContainer = styled.div`
 `;
 
 export const ChartSettings = ({ widget }: { widget: PageLayoutWidget }) => {
+  const { t } = useLingui();
   const { updateSidePanelPageInfo } = useUpdateSidePanelPageInfo();
-  const { pageLayoutId } = usePageLayoutIdFromContextStore();
+  const { pageLayoutId } = usePageLayoutSidePanelTarget();
   const { updateCurrentWidgetConfig } =
     useUpdateCurrentWidgetConfig(pageLayoutId);
   const { objectMetadataItems } = useObjectMetadataItems();
@@ -42,6 +48,13 @@ export const ChartSettings = ({ widget }: { widget: PageLayoutWidget }) => {
   assertChartWidgetOrThrow(widget);
 
   const configuration = widget.configuration;
+  const isDashboardFiltersEnabled = useIsFeatureEnabled(
+    FeatureFlagKey.IS_DASHBOARD_FILTERS_ENABLED,
+  );
+  const draftDateFilters = useAtomComponentSelectorValue(
+    dashboardDraftDateFiltersComponentSelector,
+    pageLayoutId,
+  );
 
   const { getChartSettingsValues } = useChartSettingsValues({
     objectMetadataId: widget.objectMetadataId,
@@ -87,6 +100,14 @@ export const ChartSettings = ({ widget }: { widget: PageLayoutWidget }) => {
   const objectMetadataItem = objectMetadataItems.find(
     (item) => item.id === widget.objectMetadataId,
   );
+
+  const connectedDateFilterCount = isDashboardFiltersEnabled
+    ? getChartDashboardDateFilterRules({
+        dateFilters: draftDateFilters,
+        widgetId: widget.id,
+        fieldMetadataItems: objectMetadataItem?.fields ?? [],
+      }).length
+    : 0;
 
   const visibleItemIds = chartSettings.flatMap((group) =>
     group.items
@@ -173,6 +194,7 @@ export const ChartSettings = ({ widget }: { widget: PageLayoutWidget }) => {
                   item={item}
                   objectMetadataId={widget.objectMetadataId}
                   configuration={configuration}
+                  connectedDateFilterCount={connectedDateFilterCount}
                 />
               ))}
             </SidePanelGroup>

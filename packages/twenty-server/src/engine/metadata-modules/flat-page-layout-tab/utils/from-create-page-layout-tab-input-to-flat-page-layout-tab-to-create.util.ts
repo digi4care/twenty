@@ -45,6 +45,7 @@ export const fromCreatePageLayoutTabInputToFlatPageLayoutTabToCreate = ({
     title: createPageLayoutTabInput.title,
     position: createPageLayoutTabInput.position ?? 0,
     isActive: true,
+    isSystemSideEffect: false,
     pageLayoutId: createPageLayoutTabInput.pageLayoutId,
     pageLayoutUniversalIdentifier,
     workspaceId,
@@ -59,6 +60,8 @@ export const fromCreatePageLayoutTabInputToFlatPageLayoutTabToCreate = ({
     icon: null,
     layoutMode:
       createPageLayoutTabInput.layoutMode ?? PageLayoutTabLayoutMode.GRID,
+    conditionalAvailability:
+      createPageLayoutTabInput.conditionalAvailability ?? null,
     overrides: null,
   };
 };

@@ -6,7 +6,6 @@ import { updateOneObjectMetadata } from 'test/integration/metadata/suites/object
 import { isDefined } from 'twenty-shared/utils';
 
 import { type CommandMenuItemDTO } from 'src/engine/metadata-modules/command-menu-item/dtos/command-menu-item.dto';
-import { type ObjectMetadataCommandMenuItemPayload } from 'src/engine/metadata-modules/command-menu-item/dtos/types/object-metadata-command-menu-item-payload.type';
 import { EngineComponentKey } from 'src/engine/metadata-modules/command-menu-item/enums/engine-component-key.enum';
 
 const findNavigationCommandMenuItemForObject = (
@@ -16,8 +15,7 @@ const findNavigationCommandMenuItemForObject = (
   commandMenuItems.find(
     (item) =>
       item.engineComponentKey === EngineComponentKey.NAVIGATION &&
-      (item.payload as ObjectMetadataCommandMenuItemPayload | undefined)
-        ?.objectMetadataItemId === objectMetadataId,
+      item.navigationTargetObjectMetadataId === objectMetadataId,
   );
 
 const COMMAND_MENU_ITEM_GQL_FIELDS = `
@@ -25,12 +23,13 @@ const COMMAND_MENU_ITEM_GQL_FIELDS = `
   engineComponentKey
   label
   icon
+  isActive
+  conditionalAvailabilityExpression
+  conditionalAvailability
+  navigationTargetObjectMetadataId
   payload {
     ... on PathCommandMenuItemPayload {
       path
-    }
-    ... on ObjectMetadataCommandMenuItemPayload {
-      objectMetadataItemId
     }
   }
 `;
@@ -97,7 +96,7 @@ describe('Command menu item side effect on object metadata', () => {
 
     expect(navigationItem).toEqual(
       expect.objectContaining({
-        label: `Go to ${createObjectInput.labelPlural}`,
+        label: createObjectInput.labelPlural,
         icon: createObjectInput.icon,
         engineComponentKey: EngineComponentKey.NAVIGATION,
       }),
@@ -159,7 +158,7 @@ describe('Command menu item side effect on object metadata', () => {
     ).toBeUndefined();
   });
 
-  it('should delete the navigation command menu item when a custom object is disabled', async () => {
+  it('should deactivate the navigation command menu item when a custom object is disabled', async () => {
     const {
       data: { createOneObject },
     } = await createOneObjectMetadata({
@@ -183,7 +182,7 @@ describe('Command menu item side effect on object metadata', () => {
         itemsBeforeDisable,
         createdObjectMetadataId,
       ),
-    ).toBeDefined();
+    ).toEqual(expect.objectContaining({ isActive: true }));
 
     await updateOneObjectMetadata({
       expectToFail: false,
@@ -206,10 +205,78 @@ describe('Command menu item side effect on object metadata', () => {
         itemsAfterDisable,
         createdObjectMetadataId,
       ),
-    ).toBeUndefined();
+    ).toEqual(expect.objectContaining({ isActive: false }));
   });
 
-  it('should recreate the navigation command menu item when a disabled object is re-enabled', async () => {
+  it('should recompute the availability expression when the object is renamed, keeping the same command', async () => {
+    const {
+      data: { createOneObject },
+    } = await createOneObjectMetadata({
+      expectToFail: false,
+      input: createObjectInput,
+      gqlFields: 'id',
+    });
+
+    createdObjectMetadataId = createOneObject.id;
+
+    const {
+      data: { commandMenuItems: itemsBeforeRename },
+    } = await findCommandMenuItems({
+      expectToFail: false,
+      input: undefined,
+      gqlFields: COMMAND_MENU_ITEM_GQL_FIELDS,
+    });
+
+    const navigationItemBeforeRename = findNavigationCommandMenuItemForObject(
+      itemsBeforeRename,
+      createdObjectMetadataId,
+    );
+
+    expect(navigationItemBeforeRename).toEqual(
+      expect.objectContaining({
+        conditionalAvailabilityExpression: `targetObjectReadPermissions.${createObjectInput.nameSingular}`,
+      }),
+    );
+
+    const renamedNameSingular = `renamedItem${uniqueSuffix}`;
+
+    await updateOneObjectMetadata({
+      expectToFail: false,
+      input: {
+        idToUpdate: createdObjectMetadataId,
+        updatePayload: {
+          nameSingular: renamedNameSingular,
+          namePlural: `renamedItems${uniqueSuffix}`,
+        },
+      },
+    });
+
+    const {
+      data: { commandMenuItems: itemsAfterRename },
+    } = await findCommandMenuItems({
+      expectToFail: false,
+      input: undefined,
+      gqlFields: COMMAND_MENU_ITEM_GQL_FIELDS,
+    });
+
+    const navigationItemAfterRename = findNavigationCommandMenuItemForObject(
+      itemsAfterRename,
+      createdObjectMetadataId,
+    );
+
+    expect(navigationItemAfterRename).toEqual(
+      expect.objectContaining({
+        id: navigationItemBeforeRename?.id,
+        conditionalAvailabilityExpression: `targetObjectReadPermissions.${renamedNameSingular}`,
+        conditionalAvailability: {
+          type: 'VARIABLE',
+          path: `targetObjectReadPermissions.${renamedNameSingular}`,
+        },
+      }),
+    );
+  });
+
+  it('should reactivate the navigation command menu item when a disabled object is re-enabled', async () => {
     const {
       data: { createOneObject },
     } = await createOneObjectMetadata({
@@ -241,7 +308,7 @@ describe('Command menu item side effect on object metadata', () => {
         itemsWhileDisabled,
         createdObjectMetadataId,
       ),
-    ).toBeUndefined();
+    ).toEqual(expect.objectContaining({ isActive: false }));
 
     await updateOneObjectMetadata({
       expectToFail: false,
@@ -266,9 +333,10 @@ describe('Command menu item side effect on object metadata', () => {
 
     expect(navigationItem).toEqual(
       expect.objectContaining({
-        label: `Go to ${createObjectInput.labelPlural}`,
+        label: createObjectInput.labelPlural,
         icon: createObjectInput.icon,
         engineComponentKey: EngineComponentKey.NAVIGATION,
+        isActive: true,
       }),
     );
   });

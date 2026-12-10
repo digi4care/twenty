@@ -1,3 +1,5 @@
+import { useDashboardChartConfiguration } from '@/page-layout/dashboard-filters/hooks/useDashboardChartConfiguration';
+import { useDashboardChartFilterInput } from '@/page-layout/dashboard-filters/hooks/useDashboardChartFilterInput';
 import { useObjectMetadataItemById } from '@/object-metadata/hooks/useObjectMetadataItemById';
 import { type EnrichedObjectMetadataItem } from '@/object-metadata/types/EnrichedObjectMetadataItem';
 import { type LineChartSeriesWithColor } from '@/page-layout/widgets/graph/graph-widget-line-chart/types/LineChartSeriesWithColor';
@@ -15,9 +17,11 @@ import {
   LineChartDataDocument,
   type LineChartConfiguration,
   type LineChartDataPoint,
+  type LineChartSeries,
 } from '~/generated-metadata/graphql';
 
 type UseGraphLineChartWidgetDataProps = {
+  widgetId: string;
   objectMetadataItemId: string;
   configuration: LineChartConfiguration;
 };
@@ -37,6 +41,7 @@ type UseGraphLineChartWidgetDataResult = {
 };
 
 export const useGraphLineChartWidgetData = ({
+  widgetId,
   objectMetadataItemId,
   configuration,
 }: UseGraphLineChartWidgetDataProps): UseGraphLineChartWidgetDataResult => {
@@ -44,7 +49,17 @@ export const useGraphLineChartWidgetData = ({
     objectId: objectMetadataItemId,
   });
 
-  const dataConfiguration = extractLineChartDataConfiguration(configuration);
+  const dashboardChartFilterInput = useDashboardChartFilterInput(widgetId);
+
+  const dashboardChartConfiguration = useDashboardChartConfiguration({
+    widgetId,
+    fieldMetadataItems: objectMetadataItem.fields,
+    configuration,
+  });
+
+  const dataConfiguration = extractLineChartDataConfiguration(
+    dashboardChartConfiguration,
+  );
 
   const {
     data: queryData,
@@ -54,6 +69,7 @@ export const useGraphLineChartWidgetData = ({
     variables: {
       input: {
         objectMetadataId: objectMetadataItemId,
+        ...dashboardChartFilterInput,
         configuration: dataConfiguration,
       },
     },
@@ -83,12 +99,8 @@ export const useGraphLineChartWidgetData = ({
   });
 
   const series = queryData?.lineChartData?.series?.map(
-    (seriesItem: {
-      id: string;
-      label: string;
-      data: Array<LineChartDataPoint>;
-    }): LineChartSeriesWithColor => {
-      const rawValue = formattedToRawLookup.get(seriesItem.id);
+    (seriesItem: LineChartSeries): LineChartSeriesWithColor => {
+      const rawValue = formattedToRawLookup.get(seriesItem.key);
 
       const itemColor = determineChartItemColor({
         configurationColor,
@@ -97,7 +109,7 @@ export const useGraphLineChartWidgetData = ({
       });
 
       return {
-        id: seriesItem.id,
+        key: seriesItem.key,
         label: seriesItem.label,
         color: itemColor,
         data: seriesItem.data.map(

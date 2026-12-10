@@ -1,3 +1,4 @@
+import { ViewType } from 'twenty-shared/types';
 import { isDefined } from 'twenty-shared/utils';
 import { v4 } from 'uuid';
 
@@ -27,10 +28,13 @@ export const recomputeViewFieldIdentifierAfterFlatObjectIdentifierUpdate = ({
   flatFieldMetadataMaps,
   updatedLabelIdentifierFieldMetadataId,
 }: RecomputeViewFieldIdentifierAfterFlatObjectIdentifierUpdateArgs): FlatViewFieldToCreateAndUpdate => {
+  // FIELDS_WIDGET record-page views are excluded: the engine owns their label
+  // identifier lifecycle (objectRecordPageLabelIdentifierOnUpdate) and the
+  // record page never displays the label identifier.
   const flatViews = findManyFlatEntityByIdInFlatEntityMapsOrThrow({
     flatEntityMaps: flatViewMaps,
     flatEntityIds: existingFlatObjectMetadata.viewIds,
-  });
+  }).filter((flatView) => flatView.type !== ViewType.FIELDS_WIDGET);
 
   const updatedLabelIdentifierFieldMetadata =
     findFlatEntityByIdInFlatEntityMapsOrThrow({
@@ -50,6 +54,7 @@ export const recomputeViewFieldIdentifierAfterFlatObjectIdentifierUpdate = ({
     });
     const labelMetadataIdentifierViewField = flatViewFields.find(
       (viewField) =>
+        viewField.isCanonical &&
         viewField.fieldMetadataId === updatedLabelIdentifierFieldMetadataId,
     );
 
@@ -71,6 +76,8 @@ export const recomputeViewFieldIdentifierAfterFlatObjectIdentifierUpdate = ({
         position: lowestViewFieldPosition - 1,
         isVisible: true,
         isActive: true,
+        isSystemSideEffect: flatView.isSystemSideEffect,
+        isCanonical: true,
         size: DEFAULT_VIEW_FIELD_SIZE,
         viewId: flatView.id,
         viewUniversalIdentifier: flatView.universalIdentifier,
@@ -81,6 +88,12 @@ export const recomputeViewFieldIdentifierAfterFlatObjectIdentifierUpdate = ({
         deletedAt: null,
         universalIdentifier: viewFieldId,
         aggregateOperation: null,
+        relationTargetFieldMetadataId: null,
+        relationScope: null,
+        relationTargetFieldMetadataUniversalIdentifier: null,
+        universalRelationScope: null,
+        label: null,
+        conditionalAvailability: null,
         viewFieldGroupId: null,
         viewFieldGroupUniversalIdentifier: null,
         overrides: null,
@@ -92,11 +105,16 @@ export const recomputeViewFieldIdentifierAfterFlatObjectIdentifierUpdate = ({
 
       accumulator.flatViewFieldsToCreate.push(flatViewFieldToCreate);
     } else if (
-      labelMetadataIdentifierViewField.position > lowestViewFieldPosition
+      labelMetadataIdentifierViewField.position > lowestViewFieldPosition ||
+      labelMetadataIdentifierViewField.isVisible === false
     ) {
       const updatedFlatViewField = {
         ...labelMetadataIdentifierViewField,
-        position: lowestViewFieldPosition - 1,
+        position:
+          labelMetadataIdentifierViewField.position > lowestViewFieldPosition
+            ? lowestViewFieldPosition - 1
+            : labelMetadataIdentifierViewField.position,
+        isVisible: true,
       };
 
       accumulator.flatViewFieldsToUpdate.push(updatedFlatViewField);
