@@ -1,7 +1,9 @@
 **/**/.env
 .DS_Store
 /.idea
-.claude/
+.claude/*
+!.claude/settings.json
+!.claude/skills/
 .cursor/debug-*.log
 **/**/node_modules/
 .cache
@@ -14,6 +16,7 @@
 .nx/cache
 .nx/workspace-data
 .nx/nxw.js
+.nx/migrate-runs
 
 .pnp.*
 .yarn/*
@@ -52,21 +55,18 @@ dump.rdb
 
 mcp.json
 /.junie/
+/.agents/plugins/marketplace.json
 TRANSLATION_QA_REPORT.md
 .playwright-mcp/
 .playwright-cli/
 output/playwright/
+screenshots/
+!**/public/screenshots/
+!**/assets/screenshots/
 
-# Local agent knowledge stores
-.leankg/
-graphify-out/
-.graphify_*.json
-.graphify_*.txt
-.graphify_old.json
-.graphify_detect.json
-.graphify_extract.json
-.graphify_ast.json
-.graphify_semantic.json
-.graphify_analysis.json
-.graphify_labels.json
-.graphify_incremental.json
+# Local scratch scripts
+/.verify*.mjs
+/.shot*.mjs
+/.diag*.mjs
+/.compare*.mjs
+/.narrow*.mjs
