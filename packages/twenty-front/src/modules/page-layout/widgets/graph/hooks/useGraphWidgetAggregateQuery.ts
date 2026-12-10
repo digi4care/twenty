@@ -1,6 +1,7 @@
+import { useNumberFormat } from '@/localization/hooks/useNumberFormat';
 import { useAggregateRecords } from '@/object-record/hooks/useAggregateRecords';
 import { transformAggregateRawValueIntoAggregateDisplayValue } from '@/object-record/record-aggregate/utils/transformAggregateRawValueIntoAggregateDisplayValue';
-import { getAggregateOperationLabel } from '@/object-record/record-board/record-board-column/utils/getAggregateOperationLabel';
+import { type PersistedRecordFilter } from '@/object-record/record-filter/types/PersistedRecordFilter';
 import { AggregateOperations } from '@/object-record/record-table/constants/AggregateOperations';
 import { getRecordAggregateDisplayLabel } from '@/object-record/record-index/utils/getRecordndexAggregateDisplayLabel';
 
@@ -10,24 +11,28 @@ import { computeRatioDisplayValue } from '@/page-layout/widgets/graph/graph-widg
 import { useGraphWidgetQueryCommon } from '@/page-layout/widgets/graph/hooks/useGraphWidgetQueryCommon';
 import { useAtomStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomStateValue';
 import { UserContext } from '@/users/contexts/UserContext';
-import { t } from '@lingui/core/macro';
 import { useContext } from 'react';
 import { FIELD_FOR_TOTAL_COUNT_AGGREGATE_OPERATION } from 'twenty-shared/constants';
-import { findById, isDefined } from 'twenty-shared/utils';
+import { isDefined } from 'twenty-shared/utils';
 import { type AggregateChartConfiguration } from '~/generated-metadata/graphql';
-import { dateLocaleState } from '~/localization/states/dateLocaleState';
+import { dateLocaleState } from '@/localization/states/dateLocaleState';
+import { useLingui } from '@lingui/react/macro';
 
 export const useGraphWidgetAggregateQuery = ({
   objectMetadataItemId,
   configuration,
+  dashboardRecordFilters,
 }: {
   objectMetadataItemId: string;
   configuration: AggregateChartConfiguration;
+  dashboardRecordFilters?: PersistedRecordFilter[];
 }) => {
+  const { t } = useLingui();
   const { objectMetadataItem, gqlOperationFilter, aggregateField } =
     useGraphWidgetQueryCommon({
       objectMetadataItemId,
       configuration,
+      dashboardRecordFilters,
     });
 
   const aggregateOperation = configuration.aggregateOperation;
@@ -89,6 +94,7 @@ export const useGraphWidgetAggregateQuery = ({
 
   const { dateFormat, timeFormat, timeZone } = useContext(UserContext);
   const dateLocale = useAtomStateValue(dateLocaleState);
+  const { numberFormat } = useNumberFormat();
 
   if (isRatioQuery) {
     const isRatioLoading = ratioNumeratorLoading || ratioDenominatorLoading;
@@ -125,39 +131,24 @@ export const useGraphWidgetAggregateQuery = ({
     };
   }
 
-  const aggregateFieldMetadataItem = objectMetadataItem.fields.find(
-    findById(configuration.aggregateFieldMetadataId),
-  );
-
-  if (!isDefined(aggregateFieldMetadataItem)) {
-    return {
-      value:
-        data?.[FIELD_FOR_TOTAL_COUNT_AGGREGATE_OPERATION]?.[
-          AggregateOperations.COUNT
-        ],
-      label: getAggregateOperationLabel(AggregateOperations.COUNT),
-      loading,
-      error,
-    };
-  }
-
-  const aggregateRawValue =
-    data[aggregateFieldMetadataItem.name]?.[aggregateOperation];
+  const aggregateRawValue = data[aggregateField.name]?.[aggregateOperation];
 
   const aggregateDisplayLabel = getRecordAggregateDisplayLabel({
-    aggregateFieldMetadataItem,
+    aggregateFieldMetadataItem: aggregateField,
     aggregateOperation,
   });
 
   const aggregateDisplayValue =
     transformAggregateRawValueIntoAggregateDisplayValue({
-      aggregateFieldMetadataItem: aggregateFieldMetadataItem,
+      aggregateFieldMetadataItem: aggregateField,
       aggregateOperation: extendedAggregateOperation,
       aggregateRawValue: aggregateRawValue,
       dateFormat,
       localeCatalog: dateLocale.localeCatalog,
       timeFormat,
       timeZone,
+      numberFormat,
+      chartNumberFormat: configuration.numberFormat ?? undefined,
     });
 
   return {

@@ -1,4 +1,4 @@
-import { makeMetadataAPIRequest } from 'test/integration/metadata/suites/utils/make-metadata-api-request.util';
+import { makeMetadataApiRequest } from 'test/integration/metadata/suites/utils/make-metadata-api-request.util';
 import { findViewSortsQueryFactory } from 'test/integration/metadata/suites/view-sort/utils/find-view-sorts-query-factory.util';
 import { type CommonResponseBody } from 'test/integration/metadata/types/common-response-body.type';
 import { warnIfErrorButNotExpectedToFail } from 'test/integration/metadata/utils/warn-if-error-but-not-expected-to-fail.util';
@@ -10,10 +10,12 @@ export const findViewSorts = async ({
   viewId,
   gqlFields,
   expectToFail,
+  token,
 }: {
-  viewId: string;
+  viewId?: string;
   gqlFields?: string;
   expectToFail?: boolean;
+  token?: string;
 }): CommonResponseBody<{
   getViewSorts: ViewSortDTO[];
 }> => {
@@ -22,19 +24,19 @@ export const findViewSorts = async ({
     gqlFields,
   });
 
-  const response = await makeMetadataAPIRequest(graphqlOperation);
+  const response = await makeMetadataApiRequest(graphqlOperation, token);
 
-  if (expectToFail) {
+  if (expectToFail === true) {
     warnIfNoErrorButExpectedToFail({
       response,
-      errorMessage: 'View Sort retrieval should have failed but did not',
+      errorMessage: 'View Sort search should have failed but did not',
     });
   }
 
-  if (!expectToFail) {
+  if (expectToFail === false) {
     warnIfErrorButNotExpectedToFail({
       response,
-      errorMessage: 'View Sort retrieval has failed but should not',
+      errorMessage: 'View Sort search has failed but should not',
     });
   }
 

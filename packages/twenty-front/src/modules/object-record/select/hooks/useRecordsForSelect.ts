@@ -1,15 +1,21 @@
 import { isNonEmptyString } from '@sniptt/guards';
 
 import { useGetObjectOrderByField } from '@/object-metadata/hooks/useGetObjectOrderByField';
+import { useLabelIdentifierFieldMetadataItem } from '@/object-metadata/hooks/useLabelIdentifierFieldMetadataItem';
 import { useMapToObjectRecordIdentifier } from '@/object-metadata/hooks/useMapToObjectRecordIdentifier';
 
 import { DEFAULT_SEARCH_REQUEST_LIMIT } from '@/object-record/constants/DefaultSearchRequestLimit';
 import { useFindManyRecords } from '@/object-record/hooks/useFindManyRecords';
 import { type SelectableItem } from '@/object-record/select/types/SelectableItem';
-import { getObjectFilterFields } from '@/object-record/select/utils/getObjectFilterFields';
 import { makeAndFilterVariables } from '@/object-record/utils/makeAndFilterVariables';
-import { makeOrFilterVariables } from '@/object-record/utils/makeOrFilterVariables';
-import { type OrderBy } from 'twenty-shared/types';
+import {
+  type OrderBy,
+  type RecordGqlOperationFilter,
+} from 'twenty-shared/types';
+import {
+  isDefined,
+  turnAnyFieldFilterIntoRecordGqlFilter,
+} from 'twenty-shared/utils';
 
 export const useRecordsForSelect = ({
   searchFilterText,
@@ -19,6 +25,7 @@ export const useRecordsForSelect = ({
   excludedRecordIds = [],
   objectNameSingular,
   allowRequestsToTwentyIcons,
+  filter,
 }: {
   searchFilterText: string;
   sortOrder?: OrderBy;
@@ -27,18 +34,15 @@ export const useRecordsForSelect = ({
   excludedRecordIds?: string[];
   objectNameSingular: string;
   allowRequestsToTwentyIcons: boolean;
+  filter?: RecordGqlOperationFilter;
 }) => {
   const { mapToObjectRecordIdentifier } = useMapToObjectRecordIdentifier({
     objectNameSingular,
     allowRequestsToTwentyIcons,
   });
 
-  const filters = [
-    {
-      fieldNames: getObjectFilterFields(objectNameSingular) ?? [],
-      filter: searchFilterText,
-    },
-  ];
+  const { labelIdentifierFieldMetadataItem } =
+    useLabelIdentifierFieldMetadataItem({ objectNameSingular });
 
   const { getObjectOrderByField } = useGetObjectOrderByField({
     objectNameSingular,
@@ -49,46 +53,26 @@ export const useRecordsForSelect = ({
 
   const { loading: selectedRecordsLoading, records: selectedRecordsData } =
     useFindManyRecords({
-      filter: selectedIdsFilter,
+      filter: makeAndFilterVariables([selectedIdsFilter, filter]),
       orderBy: orderByField,
       objectNameSingular,
       skip: !selectedIds.length,
     });
 
-  const searchFilters = filters.map(({ fieldNames, filter }) => {
-    if (!isNonEmptyString(filter)) {
-      return undefined;
-    }
-
-    return makeOrFilterVariables(
-      fieldNames.map((fieldName) => {
-        const [parentFieldName, subFieldName] = fieldName.split('.');
-
-        if (isNonEmptyString(subFieldName)) {
-          // Composite field
-          return {
-            [parentFieldName]: {
-              [subFieldName]: {
-                ilike: `%${filter}%`,
-              },
-            },
-          };
-        }
-
-        return {
-          [fieldName]: {
-            ilike: `%${filter}%`,
-          },
-        };
-      }),
-    );
-  });
+  const searchFilter =
+    isNonEmptyString(searchFilterText) &&
+    isDefined(labelIdentifierFieldMetadataItem)
+      ? turnAnyFieldFilterIntoRecordGqlFilter({
+          filterValue: searchFilterText,
+          fields: [labelIdentifierFieldMetadataItem],
+        }).recordGqlOperationFilter
+      : undefined;
 
   const {
     loading: filteredSelectedRecordsLoading,
     records: filteredSelectedRecordsData,
   } = useFindManyRecords({
-    filter: makeAndFilterVariables([...searchFilters, selectedIdsFilter]),
+    filter: makeAndFilterVariables([searchFilter, selectedIdsFilter, filter]),
     orderBy: orderByField,
     objectNameSingular,
     skip: !selectedIds.length,
@@ -100,7 +84,7 @@ export const useRecordsForSelect = ({
     : undefined;
   const { loading: recordsToSelectLoading, records: recordsToSelectData } =
     useFindManyRecords({
-      filter: makeAndFilterVariables([...searchFilters, notFilter]),
+      filter: makeAndFilterVariables([searchFilter, notFilter, filter]),
       limit: limit ?? DEFAULT_SEARCH_REQUEST_LIMIT,
       orderBy: orderByField,
       objectNameSingular,

@@ -46,7 +46,10 @@ export const fromCreateViewFieldGroupInputToFlatViewFieldGroupToCreate = ({
     universalIdentifier: createViewFieldGroupInput.universalIdentifier ?? v4(),
     position: createViewFieldGroupInput.position ?? 0,
     isVisible: createViewFieldGroupInput.isVisible ?? true,
+    isCollapsedByDefault:
+      createViewFieldGroupInput.isCollapsedByDefault ?? false,
     isActive: true,
+    isSystemSideEffect: false,
     overrides: null,
     viewFieldUniversalIdentifiers: [],
     applicationUniversalIdentifier: flatApplication.universalIdentifier,

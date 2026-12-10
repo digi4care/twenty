@@ -10,7 +10,7 @@ import { isDefined } from 'twenty-shared/utils';
 import { v4 } from 'uuid';
 
 export const useAddDraftViewForFieldRelationTableWidget = (
-  pageLayoutId: string,
+  pageLayoutId?: string,
 ) => {
   const recordTableWidgetViewDraftState = useAtomComponentStateCallbackState(
     recordTableWidgetViewDraftComponentState,
@@ -22,11 +22,17 @@ export const useAddDraftViewForFieldRelationTableWidget = (
   const store = useStore();
 
   const addDraftViewForFieldRelationTableWidget = useCallback(
-    (
-      widgetId: string,
-      targetObjectMetadataId: string,
-      inverseFieldMetadataId: string,
-    ): string | undefined => {
+    ({
+      widgetId,
+      targetObjectMetadataId,
+      inverseFieldMetadataId,
+      relationTargetFieldMetadataId,
+    }: {
+      widgetId: string;
+      targetObjectMetadataId: string;
+      inverseFieldMetadataId: string;
+      relationTargetFieldMetadataId?: string | null;
+    }): string | undefined => {
       const targetObjectMetadataItem = objectMetadataItems.find(
         (objectMetadataItem) =>
           objectMetadataItem.id === targetObjectMetadataId,
@@ -55,6 +61,8 @@ export const useAddDraftViewForFieldRelationTableWidget = (
             viewFilterGroupId: null,
             positionInViewFilterGroup: null,
             subFieldName: null,
+            relationTargetFieldMetadataId:
+              relationTargetFieldMetadataId ?? null,
           },
         ],
       };

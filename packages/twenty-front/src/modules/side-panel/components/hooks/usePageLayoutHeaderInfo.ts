@@ -1,23 +1,29 @@
+import { type DraftPageLayout } from '@/page-layout/types/DraftPageLayout';
 import { type PageLayoutTab } from '@/page-layout/types/PageLayoutTab';
 import { type PageLayoutWidget } from '@/page-layout/types/PageLayoutWidget';
+import { getFieldWidgetEffectiveDisplayMode } from '@/page-layout/widgets/field/utils/getFieldWidgetEffectiveDisplayMode';
+import { isFieldWidget } from '@/page-layout/widgets/field/utils/isFieldWidget';
+import { isViewportFillingWidget } from '@/page-layout/widgets/utils/isViewportFillingWidget';
 import { GRAPH_TYPE_INFORMATION } from '@/side-panel/pages/page-layout/constants/GraphTypeInformation';
 import { getCurrentGraphTypeFromConfig } from '@/side-panel/pages/page-layout/utils/getCurrentGraphTypeFromConfig';
 import { isWidgetConfigurationOfTypeGraph } from '@/side-panel/pages/page-layout/utils/isWidgetConfigurationOfTypeGraph';
-import { t } from '@lingui/core/macro';
-import { useContext } from 'react';
+import { isNonEmptyString } from '@sniptt/guards';
 import { SidePanelPages } from 'twenty-shared/types';
 import { isDefined } from 'twenty-shared/utils';
 import {
-  IconAppWindow,
+  IconCalendarEvent,
   IconFrame,
-  IconList,
+  IconLayoutDashboard,
+  IconListDetails,
+  IconPerspective,
   IconPlus,
   IconTable,
   type IconComponent,
-  useIcons,
-} from 'twenty-ui/display';
-import { ThemeContext } from 'twenty-ui/theme-constants';
-import { PageLayoutTabLayoutMode } from '~/generated-metadata/graphql';
+} from 'twenty-ui/icon';
+import { useIcons } from 'twenty-ui/icon/provider';
+import { useTheme } from 'twenty-ui/theme';
+import { useLingui } from '@lingui/react/macro';
+import { FieldDisplayMode } from '~/generated-metadata/graphql';
 
 type PageLayoutHeaderInfo = {
   headerIcon: IconComponent | undefined;
@@ -35,22 +41,62 @@ type UsePageLayoutHeaderInfoParams = {
   sidePanelPage: SidePanelPages;
   draftPageLayout: {
     tabs: PageLayoutTab[];
+    filters?: DraftPageLayout['filters'];
   };
   pageLayoutEditingWidgetId: string | null | undefined;
   openTabId: string | null | undefined;
+  dashboardDateFilterEditingId: string | null | undefined;
   editedTitle: string | null | undefined;
 };
+
+type GetPageLayoutWidgetHeaderInfoParams = {
+  editedTitle: string | null | undefined;
+  headerIcon: IconComponent | undefined;
+  headerIconColor: string;
+  headerType: string;
+  widgetInEditMode: PageLayoutWidget;
+};
+
+const getPageLayoutWidgetHeaderInfo = ({
+  editedTitle,
+  headerIcon,
+  headerIconColor,
+  headerType,
+  widgetInEditMode,
+}: GetPageLayoutWidgetHeaderInfoParams): PageLayoutHeaderInfo => ({
+  headerIcon,
+  headerIconColor,
+  headerType,
+  title: isDefined(editedTitle)
+    ? editedTitle
+    : isNonEmptyString(widgetInEditMode.title)
+      ? widgetInEditMode.title
+      : '',
+  isReadonly: false,
+  tab: undefined,
+  widgetInEditMode,
+  isIconEditable: false,
+  selectedIconKey: null,
+});
 
 export const usePageLayoutHeaderInfo = ({
   sidePanelPage,
   draftPageLayout,
   pageLayoutEditingWidgetId,
   openTabId,
+  dashboardDateFilterEditingId,
   editedTitle,
 }: UsePageLayoutHeaderInfoParams): PageLayoutHeaderInfo | null => {
-  const { theme } = useContext(ThemeContext);
+  const { t } = useLingui();
+  const theme = useTheme();
   const { getIcon } = useIcons();
   const iconColor = theme.font.color.tertiary;
+
+  const widgetInEditMode = isDefined(pageLayoutEditingWidgetId)
+    ? draftPageLayout.tabs
+        .flatMap((tab) => tab.widgets)
+        .find((widget) => widget.id === pageLayoutEditingWidgetId)
+    : undefined;
 
   switch (sidePanelPage) {
     case SidePanelPages.PageLayoutTabSettings: {
@@ -70,16 +116,14 @@ export const usePageLayoutHeaderInfo = ({
           ? tab.title
           : '';
 
-      const isCanvasTab = tab.layoutMode === PageLayoutTabLayoutMode.CANVAS;
-
       const resolvedTabIcon = isDefined(tab.icon)
         ? getIcon(tab.icon)
-        : IconAppWindow;
+        : IconPerspective;
 
       return {
-        headerIcon: resolvedTabIcon ?? IconAppWindow,
+        headerIcon: resolvedTabIcon ?? IconPerspective,
         headerIconColor: iconColor,
-        headerType: isCanvasTab ? t`Full tab widget` : t`Tab`,
+        headerType: t`Tab`,
         title,
         isReadonly: false,
         tab,
@@ -89,47 +133,59 @@ export const usePageLayoutHeaderInfo = ({
       };
     }
 
-    case SidePanelPages.DashboardIframeSettings: {
-      if (!isDefined(pageLayoutEditingWidgetId)) {
+    case SidePanelPages.DashboardDateFilterSettings: {
+      const dateFilter = draftPageLayout.filters?.find(
+        ({ id }) => id === dashboardDateFilterEditingId,
+      );
+
+      if (!isDefined(dateFilter)) {
         return null;
       }
-
-      const widgetInEditMode = draftPageLayout.tabs
-        .flatMap((tab) => tab.widgets)
-        .find((widget) => widget.id === pageLayoutEditingWidgetId);
-
-      if (!isDefined(widgetInEditMode)) {
-        return null;
-      }
-
-      const title = isDefined(editedTitle)
-        ? editedTitle
-        : isDefined(widgetInEditMode.title) && widgetInEditMode.title !== ''
-          ? widgetInEditMode.title
-          : '';
 
       return {
-        headerIcon: IconFrame,
+        headerIcon: IconCalendarEvent,
         headerIconColor: iconColor,
-        headerType: t`iFrame Widget`,
-        title,
+        headerType: t`Dashboard filter`,
+        title: isDefined(editedTitle) ? editedTitle : dateFilter.label,
         isReadonly: false,
         tab: undefined,
-        widgetInEditMode,
+        widgetInEditMode: undefined,
         isIconEditable: false,
         selectedIconKey: null,
       };
     }
 
-    case SidePanelPages.DashboardChartSettings: {
-      if (!isDefined(pageLayoutEditingWidgetId)) {
+    case SidePanelPages.PageLayoutWidgetSettings: {
+      if (!isDefined(widgetInEditMode)) {
         return null;
       }
 
-      const widgetInEditMode = draftPageLayout.tabs
-        .flatMap((tab) => tab.widgets)
-        .find((widget) => widget.id === pageLayoutEditingWidgetId);
+      return getPageLayoutWidgetHeaderInfo({
+        editedTitle,
+        headerIcon: IconLayoutDashboard,
+        headerIconColor: iconColor,
+        headerType: isViewportFillingWidget(widgetInEditMode)
+          ? t`Full-height Widget`
+          : t`Widget`,
+        widgetInEditMode,
+      });
+    }
 
+    case SidePanelPages.DashboardIframeSettings: {
+      if (!isDefined(widgetInEditMode)) {
+        return null;
+      }
+
+      return getPageLayoutWidgetHeaderInfo({
+        editedTitle,
+        headerIcon: IconFrame,
+        headerIconColor: iconColor,
+        headerType: t`iFrame Widget`,
+        widgetInEditMode,
+      });
+    }
+
+    case SidePanelPages.DashboardChartSettings: {
       if (!isDefined(widgetInEditMode)) {
         return null;
       }
@@ -143,119 +199,62 @@ export const usePageLayoutHeaderInfo = ({
       );
       const graphTypeInfo = GRAPH_TYPE_INFORMATION[currentGraphType];
 
-      const title = isDefined(editedTitle)
-        ? editedTitle
-        : isDefined(widgetInEditMode.title) && widgetInEditMode.title !== ''
-          ? widgetInEditMode.title
-          : '';
-
-      return {
+      return getPageLayoutWidgetHeaderInfo({
+        editedTitle,
         headerIcon: graphTypeInfo.icon,
         headerIconColor: iconColor,
         headerType: t`Chart`,
-        title,
-        isReadonly: false,
-        tab: undefined,
         widgetInEditMode,
-        isIconEditable: false,
-        selectedIconKey: null,
-      };
+      });
     }
 
     case SidePanelPages.RecordPageFieldsSettings: {
-      if (!isDefined(pageLayoutEditingWidgetId)) {
-        return null;
-      }
-
-      const widgetInEditMode = draftPageLayout.tabs
-        .flatMap((tab) => tab.widgets)
-        .find((widget) => widget.id === pageLayoutEditingWidgetId);
-
       if (!isDefined(widgetInEditMode)) {
         return null;
       }
 
-      const title = isDefined(editedTitle)
-        ? editedTitle
-        : isDefined(widgetInEditMode.title) && widgetInEditMode.title !== ''
-          ? widgetInEditMode.title
-          : '';
-
-      return {
-        headerIcon: IconList,
+      return getPageLayoutWidgetHeaderInfo({
+        editedTitle,
+        headerIcon: IconListDetails,
         headerIconColor: iconColor,
         headerType: t`Fields Widget`,
-        title,
-        isReadonly: false,
-        tab: undefined,
         widgetInEditMode,
-        isIconEditable: false,
-        selectedIconKey: null,
-      };
+      });
     }
 
     case SidePanelPages.RecordPageFieldSettings: {
-      if (!isDefined(pageLayoutEditingWidgetId)) {
-        return null;
-      }
-
-      const widgetInEditMode = draftPageLayout.tabs
-        .flatMap((tab) => tab.widgets)
-        .find((widget) => widget.id === pageLayoutEditingWidgetId);
-
       if (!isDefined(widgetInEditMode)) {
         return null;
       }
 
-      const title = isDefined(editedTitle)
-        ? editedTitle
-        : isDefined(widgetInEditMode.title) && widgetInEditMode.title !== ''
-          ? widgetInEditMode.title
-          : '';
+      const isRelatedRecordsWidget =
+        isFieldWidget(widgetInEditMode) &&
+        getFieldWidgetEffectiveDisplayMode(widgetInEditMode.configuration) ===
+          FieldDisplayMode.TABLE;
 
-      return {
-        headerIcon: IconList,
+      return getPageLayoutWidgetHeaderInfo({
+        editedTitle,
+        headerIcon: IconListDetails,
         headerIconColor: iconColor,
-        headerType: t`Field Widget`,
-        title,
-        isReadonly: false,
-        tab: undefined,
+        headerType: isRelatedRecordsWidget
+          ? t`Related Records Widget`
+          : t`Field Widget`,
         widgetInEditMode,
-        isIconEditable: false,
-        selectedIconKey: null,
-      };
+      });
     }
 
     case SidePanelPages.DashboardRecordTableSettings: {
-      if (!isDefined(pageLayoutEditingWidgetId)) {
-        return null;
-      }
-
-      const widgetInEditMode = draftPageLayout.tabs
-        .flatMap((tab) => tab.widgets)
-        .find((widget) => widget.id === pageLayoutEditingWidgetId);
-
       if (!isDefined(widgetInEditMode)) {
         return null;
       }
 
-      const title = isDefined(editedTitle)
-        ? editedTitle
-        : isDefined(widgetInEditMode.title) && widgetInEditMode.title !== ''
-          ? widgetInEditMode.title
-          : '';
-
-      return {
+      return getPageLayoutWidgetHeaderInfo({
+        editedTitle,
         headerIcon: IconTable,
         headerIconColor: iconColor,
         headerType: t`View`,
-        title,
-        isReadonly: false,
-        tab: undefined,
         widgetInEditMode,
-        isIconEditable: false,
-        selectedIconKey: null,
-      };
+      });
     }
 
     case SidePanelPages.PageLayoutDashboardWidgetTypeSelect: {

@@ -42,6 +42,7 @@ export const transformPageLayoutTabEntityToFlatPageLayoutTab = ({
     title: pageLayoutTabEntity.title,
     position: pageLayoutTabEntity.position,
     isActive: pageLayoutTabEntity.isActive,
+    isSystemSideEffect: pageLayoutTabEntity.isSystemSideEffect,
     pageLayoutId: pageLayoutTabEntity.pageLayoutId,
     workspaceId: pageLayoutTabEntity.workspaceId,
     universalIdentifier: pageLayoutTabEntity.universalIdentifier,
@@ -49,6 +50,7 @@ export const transformPageLayoutTabEntityToFlatPageLayoutTab = ({
     widgetIds: pageLayoutTabEntity.widgets.map((widget) => widget.id),
     icon: pageLayoutTabEntity.icon,
     layoutMode: pageLayoutTabEntity.layoutMode,
+    conditionalAvailability: pageLayoutTabEntity.conditionalAvailability,
     applicationUniversalIdentifier,
     pageLayoutUniversalIdentifier,
     widgetUniversalIdentifiers: pageLayoutTabEntity.widgets.map(

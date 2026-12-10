@@ -11,16 +11,21 @@ const MINIMAL_METADATA_QUERY = `
         labelSingular
         labelPlural
         icon
-        isCustom
         isActive
         isSystem
         isRemote
       }
       views {
         id
+        universalIdentifier
+        name
+        icon
         type
         key
         objectMetadataId
+        position
+        isPrivate
+        isActive
       }
       collectionHashes {
         collectionName

@@ -13,7 +13,7 @@ Retrieve the Twenty records needed to answer the user's question, then present t
 
 Use the selected connected Twenty MCP server when it is available
 
-- `get_tool_catalog` → `learn_tools` → `execute_tool`
+- `learn_tools` → `execute_tool`
 - Discover the relevant object, fields, filters, and sort options instead of guessing exact API names.
 - Retrieve only the fields needed for the answer, plus the fields needed for ordering or disambiguation.
 - For "latest", "most recent", or "recent" requests, include the relevant timestamp field used for sorting.
@@ -39,8 +39,7 @@ Link records back to their original Twenty context whenever the workspace origin
 
 - Build record links with the Twenty show-page path: `/object/:objectNameSingular/:objectRecordId`.
 - For absolute links, combine the workspace origin with that path, for example `https://example.twenty.com/object/person/record-id`.
-- Use `recordReferences` from MCP responses when available to get `objectNameSingular`, `recordId`, and `displayName`.
-- If `recordReferences` is missing, use the record's `id` and the object name from the tool that returned it.
+- Take the record's identity from the tool result: its `id`, the object's singular name (`company`, never `companies`, even when you passed the plural as `objectName`; each `search_records` hit already carries it), and a readable name such as its name field, `label` (`search_records`) or `displayName` (write tools).
 - Prefer linking the record display name in tables and summaries instead of adding a raw ID column.
 - When showing records from multiple workspaces, generate links with each record's own workspace origin.
 - If the workspace origin is unknown, do not invent a hostname. Add a compact Record column with the object name and record ID, or say that direct links need the workspace URL.

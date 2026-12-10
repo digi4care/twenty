@@ -1,8 +1,9 @@
 import { type AllMetadataName } from 'twenty-shared/metadata';
-import { assertUnreachable, isDefined } from 'twenty-shared/utils';
+import { isDefined } from 'twenty-shared/utils';
+import { v4 } from 'uuid';
 
-import { type UniversalCreateObjectAction } from 'src/engine/workspace-manager/workspace-migration/workspace-migration-builder/builders/object/types/workspace-migration-object-action';
-import { type UniversalCreatePageLayoutAction } from 'src/engine/workspace-manager/workspace-migration/workspace-migration-builder/builders/page-layout/types/workspace-migration-page-layout-action.type';
+import { type UniversalCreateFieldAction } from 'src/engine/workspace-manager/workspace-migration/workspace-migration-builder/builders/field/types/workspace-migration-field-action.type';
+import { type UniversalCreateObjectAction } from 'src/engine/workspace-manager/workspace-migration/workspace-migration-builder/builders/object/types/workspace-migration-object-action.type';
 import { type WorkspaceMigration } from 'src/engine/workspace-manager/workspace-migration/workspace-migration-builder/types/workspace-migration.type';
 
 export type IdByUniversalIdentifierByMetadataName = {
@@ -21,15 +22,14 @@ const buildFieldIdByUniversalIdentifierForObjectAction = ({
   };
 
   for (const universalFlatFieldMetadata of action.universalFlatFieldMetadatas) {
+    const { universalIdentifier } = universalFlatFieldMetadata;
     const providedFieldId =
-      fieldMetadataIdByUniversalIdentifier[
-        universalFlatFieldMetadata.universalIdentifier
-      ];
+      fieldMetadataIdByUniversalIdentifier[universalIdentifier];
 
     if (isDefined(providedFieldId)) {
-      fieldIdByUniversalIdentifier[
-        universalFlatFieldMetadata.universalIdentifier
-      ] = providedFieldId;
+      fieldIdByUniversalIdentifier[universalIdentifier] = providedFieldId;
+    } else if (!isDefined(fieldIdByUniversalIdentifier[universalIdentifier])) {
+      fieldIdByUniversalIdentifier[universalIdentifier] = v4();
     }
   }
 
@@ -40,23 +40,106 @@ const buildFieldIdByUniversalIdentifierForObjectAction = ({
   return fieldIdByUniversalIdentifier;
 };
 
-const buildTabIdByUniversalIdentifier = ({
-  action,
-  pageLayoutTabIdByUniversalIdentifier,
+const buildFieldIdByUniversalIdentifierForFieldActions = ({
+  actions,
+  providedFieldIdByUniversalIdentifier,
 }: {
-  action: UniversalCreatePageLayoutAction;
-  pageLayoutTabIdByUniversalIdentifier: Record<string, string>;
+  actions: WorkspaceMigration['actions'];
+  providedFieldIdByUniversalIdentifier?: Record<string, string>;
 }): Record<string, string> | undefined => {
-  const tabIdByUniversalIdentifier = {
-    ...action.tabIdByUniversalIdentifier,
-    ...pageLayoutTabIdByUniversalIdentifier,
+  const fieldIdByUniversalIdentifier = {
+    ...providedFieldIdByUniversalIdentifier,
   };
 
-  if (Object.keys(tabIdByUniversalIdentifier).length === 0) {
+  const setFieldIdIfMissing = ({
+    universalIdentifier,
+    fallbackId,
+  }: {
+    universalIdentifier: string;
+    fallbackId?: string;
+  }) => {
+    if (isDefined(fieldIdByUniversalIdentifier[universalIdentifier])) {
+      return;
+    }
+
+    fieldIdByUniversalIdentifier[universalIdentifier] = fallbackId ?? v4();
+  };
+
+  for (const action of actions) {
+    if (action.type !== 'create' || action.metadataName !== 'fieldMetadata') {
+      continue;
+    }
+
+    for (const { universalIdentifier } of action.flatEntities) {
+      setFieldIdIfMissing({
+        universalIdentifier,
+        fallbackId:
+          action.createdEntityIdByUniversalIdentifier?.[universalIdentifier],
+      });
+    }
+  }
+
+  if (Object.keys(fieldIdByUniversalIdentifier).length === 0) {
     return undefined;
   }
 
-  return tabIdByUniversalIdentifier;
+  return fieldIdByUniversalIdentifier;
+};
+
+const getJunctionTargetFieldUniversalIdentifier = (
+  universalSettings: UniversalCreateFieldAction['flatEntities'][number]['universalSettings'],
+): string | null | undefined => {
+  if (
+    !isDefined(universalSettings) ||
+    !('junctionTargetFieldUniversalIdentifier' in universalSettings)
+  ) {
+    return undefined;
+  }
+
+  return universalSettings.junctionTargetFieldUniversalIdentifier;
+};
+
+const buildReferencedFieldIdByUniversalIdentifierForFieldAction = ({
+  action,
+  fieldIdByUniversalIdentifier,
+}: {
+  action: UniversalCreateFieldAction;
+  fieldIdByUniversalIdentifier?: Record<string, string>;
+}): Record<string, string> | undefined => {
+  if (!isDefined(fieldIdByUniversalIdentifier)) {
+    return undefined;
+  }
+
+  const referencedFieldIdByUniversalIdentifier: Record<string, string> = {};
+
+  const addReference = (universalIdentifier: string | null | undefined) => {
+    if (
+      !isDefined(universalIdentifier) ||
+      !isDefined(fieldIdByUniversalIdentifier[universalIdentifier])
+    ) {
+      return;
+    }
+
+    referencedFieldIdByUniversalIdentifier[universalIdentifier] =
+      fieldIdByUniversalIdentifier[universalIdentifier];
+  };
+
+  for (const universalFlatFieldMetadata of action.flatEntities) {
+    addReference(
+      universalFlatFieldMetadata.relationTargetFieldMetadataUniversalIdentifier,
+    );
+    addReference(
+      getJunctionTargetFieldUniversalIdentifier(
+        universalFlatFieldMetadata.universalSettings,
+      ),
+    );
+  }
+
+  if (Object.keys(referencedFieldIdByUniversalIdentifier).length === 0) {
+    return undefined;
+  }
+
+  return referencedFieldIdByUniversalIdentifier;
 };
 
 export const enrichCreateWorkspaceMigrationActionsWithIds = ({
@@ -68,123 +151,74 @@ export const enrichCreateWorkspaceMigrationActionsWithIds = ({
 }): WorkspaceMigration => {
   const fieldMetadataIdByUniversalIdentifier =
     idByUniversalIdentifierByMetadataName.fieldMetadata;
-  const pageLayoutTabIdByUniversalIdentifier =
-    idByUniversalIdentifierByMetadataName.pageLayoutTab;
+
+  const fieldIdByUniversalIdentifier =
+    buildFieldIdByUniversalIdentifierForFieldActions({
+      actions: workspaceMigration.actions,
+      providedFieldIdByUniversalIdentifier:
+        fieldMetadataIdByUniversalIdentifier,
+    });
 
   const enrichedActions = workspaceMigration.actions.map((action) => {
     if (action.type !== 'create') {
       return action;
     }
 
-    const idByUniversalIdentifier =
+    const providedIdByUniversalIdentifier =
       idByUniversalIdentifierByMetadataName[action.metadataName];
 
-    if (
-      !isDefined(idByUniversalIdentifier) &&
-      !isDefined(fieldMetadataIdByUniversalIdentifier) &&
-      !isDefined(pageLayoutTabIdByUniversalIdentifier)
-    ) {
-      return action;
-    }
+    const createdEntityIdByUniversalIdentifier = Object.fromEntries(
+      action.flatEntities.map(({ universalIdentifier }) => [
+        universalIdentifier,
+        providedIdByUniversalIdentifier?.[universalIdentifier] ??
+          action.createdEntityIdByUniversalIdentifier?.[universalIdentifier] ??
+          v4(),
+      ]),
+    );
 
     switch (action.metadataName) {
       case 'objectMetadata': {
-        const id = isDefined(idByUniversalIdentifier)
-          ? idByUniversalIdentifier[action.flatEntity.universalIdentifier]
-          : undefined;
-        const fieldIdByUniversalIdentifier = isDefined(
-          fieldMetadataIdByUniversalIdentifier,
-        )
-          ? buildFieldIdByUniversalIdentifierForObjectAction({
-              action,
-              fieldMetadataIdByUniversalIdentifier,
-            })
-          : undefined;
+        const objectFieldIdByUniversalIdentifier =
+          buildFieldIdByUniversalIdentifierForObjectAction({
+            action,
+            fieldMetadataIdByUniversalIdentifier:
+              fieldMetadataIdByUniversalIdentifier ?? {},
+          });
 
         return {
           ...action,
-          id,
-          fieldIdByUniversalIdentifier,
+          createdEntityIdByUniversalIdentifier,
+          fieldIdByUniversalIdentifier: objectFieldIdByUniversalIdentifier,
         };
       }
       case 'fieldMetadata': {
-        if (!isDefined(fieldMetadataIdByUniversalIdentifier)) {
-          return action;
-        }
-
-        const relatedFieldId = isDefined(
-          action.relatedUniversalFlatFieldMetadata,
-        )
-          ? fieldMetadataIdByUniversalIdentifier[
-              action.relatedUniversalFlatFieldMetadata.universalIdentifier
-            ]
-          : undefined;
+        const typedAction = action as UniversalCreateFieldAction;
+        const referencedFieldIdByUniversalIdentifier =
+          buildReferencedFieldIdByUniversalIdentifierForFieldAction({
+            action: typedAction,
+            fieldIdByUniversalIdentifier,
+          });
 
         return {
-          ...action,
-          id: fieldMetadataIdByUniversalIdentifier[
-            action.flatEntity.universalIdentifier
-          ],
-          relatedFieldId,
-        };
-      }
-      case 'pageLayout': {
-        const id = isDefined(idByUniversalIdentifier)
-          ? idByUniversalIdentifier[action.flatEntity.universalIdentifier]
-          : undefined;
-        const tabIdByUniversalIdentifier = isDefined(
-          pageLayoutTabIdByUniversalIdentifier,
-        )
-          ? buildTabIdByUniversalIdentifier({
-              action,
-              pageLayoutTabIdByUniversalIdentifier,
-            })
-          : undefined;
-
-        return {
-          ...action,
-          id,
-          tabIdByUniversalIdentifier,
-        };
-      }
-      case 'view':
-      case 'viewField':
-      case 'viewGroup':
-      case 'viewFieldGroup':
-      case 'rowLevelPermissionPredicate':
-      case 'rowLevelPermissionPredicateGroup':
-      case 'viewFilterGroup':
-      case 'index':
-      case 'logicFunction':
-      case 'viewFilter':
-      case 'role':
-      case 'roleTarget':
-      case 'agent':
-      case 'skill':
-      case 'pageLayoutWidget':
-      case 'pageLayoutTab':
-      case 'commandMenuItem':
-      case 'navigationMenuItem':
-      case 'frontComponent':
-      case 'viewSort':
-      case 'rolePermissionFlag':
-      case 'permissionFlag':
-      case 'objectPermission':
-      case 'fieldPermission':
-      case 'webhook':
-      case 'applicationVariable':
-      case 'connectionProvider': {
-        if (!isDefined(idByUniversalIdentifier)) {
-          return action;
-        }
-
-        return {
-          ...action,
-          id: idByUniversalIdentifier[action.flatEntity.universalIdentifier],
+          ...typedAction,
+          createdEntityIdByUniversalIdentifier: Object.fromEntries(
+            typedAction.flatEntities.map(({ universalIdentifier }) => [
+              universalIdentifier,
+              fieldIdByUniversalIdentifier?.[universalIdentifier] ??
+                createdEntityIdByUniversalIdentifier[universalIdentifier],
+            ]),
+          ),
+          ...(isDefined(referencedFieldIdByUniversalIdentifier) && {
+            fieldIdByUniversalIdentifier:
+              referencedFieldIdByUniversalIdentifier,
+          }),
         };
       }
       default: {
-        assertUnreachable(action);
+        return {
+          ...action,
+          createdEntityIdByUniversalIdentifier,
+        };
       }
     }
   });

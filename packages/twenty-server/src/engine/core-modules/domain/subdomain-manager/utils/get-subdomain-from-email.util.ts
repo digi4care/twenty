@@ -1,12 +1,13 @@
-import { isDefined } from 'twenty-shared/utils';
+import { isDefined, isWorkEmail } from 'twenty-shared/utils';
 
-import { getDomainNameByEmail } from 'src/utils/get-domain-name-by-email';
-import { isWorkEmail } from 'src/utils/is-work-email';
+import { getDomainFromEmailOrThrow } from 'src/utils/get-domain-from-email-or-throw';
 
 export const getSubdomainFromEmail = (email?: string) => {
-  if (!isDefined(email) || !isWorkEmail(email)) return;
+  if (!isDefined(email) || !isWorkEmail(email)) {
+    return;
+  }
 
-  const domain = getDomainNameByEmail(email);
+  const domain = getDomainFromEmailOrThrow(email);
 
   return domain.split('.')[0].toLowerCase();
 };

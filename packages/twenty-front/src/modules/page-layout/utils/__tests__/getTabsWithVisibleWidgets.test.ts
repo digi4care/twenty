@@ -1,6 +1,11 @@
+import { EMPTY_CONDITIONAL_AVAILABILITY_CURRENT_USER_CONTEXT } from '@/conditional-availability/conditional-availability-user-context/constants/EmptyConditionalAvailabilityCurrentUserContext';
 import { type PageLayoutTab } from '@/page-layout/types/PageLayoutTab';
+import { buildWidgetVisibilityContext } from '@/page-layout/utils/buildWidgetVisibilityContext';
 import { getTabsWithVisibleWidgets } from '@/page-layout/utils/getTabsWithVisibleWidgets';
+import { buildDeviceConditionalEvaluationNode } from 'twenty-shared/conditional-evaluation';
 import {
+  FeatureFlagKey,
+  PageLayoutTabLayoutMode,
   WidgetConfigurationType,
   WidgetType,
 } from '~/generated-metadata/graphql';
@@ -10,6 +15,8 @@ describe('getTabsWithVisibleWidgets', () => {
     id: string,
     conditionalDisplay?: any,
   ): PageLayoutTab['widgets'][0] => ({
+    isSystemSideEffect: false,
+    universalIdentifier: 'universal-identifier-mock',
     __typename: 'PageLayoutWidget',
     id,
     applicationId: '',
@@ -18,8 +25,9 @@ describe('getTabsWithVisibleWidgets', () => {
     title: `Widget ${id}`,
     type: WidgetType.FIELDS,
     objectMetadataId: null,
-    gridPosition: {
-      __typename: 'GridPosition',
+    position: {
+      layoutMode: PageLayoutTabLayoutMode.GRID,
+      __typename: 'PageLayoutWidgetGridPosition',
       row: 0,
       column: 0,
       rowSpan: 1,
@@ -40,6 +48,8 @@ describe('getTabsWithVisibleWidgets', () => {
     id: string,
     widgets: PageLayoutTab['widgets'],
   ): PageLayoutTab => ({
+    isSystemSideEffect: false,
+    universalIdentifier: 'universal-identifier-mock',
     __typename: 'PageLayoutTab',
     applicationId: '',
     id,
@@ -67,9 +77,13 @@ describe('getTabsWithVisibleWidgets', () => {
 
       const result = getTabsWithVisibleWidgets({
         tabs,
-        isMobile: false,
-        isInSidePanel: false,
         isEditMode: false,
+        context: buildWidgetVisibilityContext({
+          currentUserContext:
+            EMPTY_CONDITIONAL_AVAILABILITY_CURRENT_USER_CONTEXT,
+          isMobile: false,
+          isInSidePanel: false,
+        }),
       });
 
       expect(result).toHaveLength(2);
@@ -91,9 +105,13 @@ describe('getTabsWithVisibleWidgets', () => {
 
       const result = getTabsWithVisibleWidgets({
         tabs,
-        isMobile: false,
-        isInSidePanel: false,
         isEditMode: false,
+        context: buildWidgetVisibilityContext({
+          currentUserContext:
+            EMPTY_CONDITIONAL_AVAILABILITY_CURRENT_USER_CONTEXT,
+          isMobile: false,
+          isInSidePanel: false,
+        }),
       });
 
       expect(result).toHaveLength(1);
@@ -117,9 +135,13 @@ describe('getTabsWithVisibleWidgets', () => {
 
       const result = getTabsWithVisibleWidgets({
         tabs,
-        isMobile: false,
-        isInSidePanel: false,
         isEditMode: false,
+        context: buildWidgetVisibilityContext({
+          currentUserContext:
+            EMPTY_CONDITIONAL_AVAILABILITY_CURRENT_USER_CONTEXT,
+          isMobile: false,
+          isInSidePanel: false,
+        }),
       });
 
       expect(result).toHaveLength(1);
@@ -135,9 +157,13 @@ describe('getTabsWithVisibleWidgets', () => {
 
       const result = getTabsWithVisibleWidgets({
         tabs,
-        isMobile: false,
-        isInSidePanel: false,
         isEditMode: false,
+        context: buildWidgetVisibilityContext({
+          currentUserContext:
+            EMPTY_CONDITIONAL_AVAILABILITY_CURRENT_USER_CONTEXT,
+          isMobile: false,
+          isInSidePanel: false,
+        }),
       });
 
       expect(result).toHaveLength(1);
@@ -150,9 +176,13 @@ describe('getTabsWithVisibleWidgets', () => {
 
       const result = getTabsWithVisibleWidgets({
         tabs,
-        isMobile: false,
-        isInSidePanel: false,
         isEditMode: false,
+        context: buildWidgetVisibilityContext({
+          currentUserContext:
+            EMPTY_CONDITIONAL_AVAILABILITY_CURRENT_USER_CONTEXT,
+          isMobile: false,
+          isInSidePanel: false,
+        }),
       });
 
       expect(result).toHaveLength(1);
@@ -175,9 +205,13 @@ describe('getTabsWithVisibleWidgets', () => {
 
       const result = getTabsWithVisibleWidgets({
         tabs,
-        isMobile: false,
-        isInSidePanel: false,
         isEditMode: true,
+        context: buildWidgetVisibilityContext({
+          currentUserContext:
+            EMPTY_CONDITIONAL_AVAILABILITY_CURRENT_USER_CONTEXT,
+          isMobile: false,
+          isInSidePanel: false,
+        }),
       });
 
       expect(result).toHaveLength(3);
@@ -196,13 +230,17 @@ describe('getTabsWithVisibleWidgets', () => {
 
       const result = getTabsWithVisibleWidgets({
         tabs,
-        isMobile: false,
-        isInSidePanel: false,
         isEditMode: true,
+        context: buildWidgetVisibilityContext({
+          currentUserContext:
+            EMPTY_CONDITIONAL_AVAILABILITY_CURRENT_USER_CONTEXT,
+          isMobile: false,
+          isInSidePanel: false,
+        }),
       });
 
       expect(result).toHaveLength(1);
-      expect(result[0].widgets).toHaveLength(2); // All widgets kept in edit mode
+      expect(result[0].widgets).toHaveLength(2);
       expect(result[0].widgets[0].id).toBe('widget-1');
       expect(result[0].widgets[1].id).toBe('widget-2');
     });
@@ -212,9 +250,13 @@ describe('getTabsWithVisibleWidgets', () => {
 
       const result = getTabsWithVisibleWidgets({
         tabs,
-        isMobile: false,
-        isInSidePanel: false,
         isEditMode: true,
+        context: buildWidgetVisibilityContext({
+          currentUserContext:
+            EMPTY_CONDITIONAL_AVAILABILITY_CURRENT_USER_CONTEXT,
+          isMobile: false,
+          isInSidePanel: false,
+        }),
       });
 
       expect(result).toHaveLength(2);
@@ -236,14 +278,18 @@ describe('getTabsWithVisibleWidgets', () => {
 
       const result = getTabsWithVisibleWidgets({
         tabs,
-        isMobile: false,
-        isInSidePanel: false,
         isEditMode: true,
+        context: buildWidgetVisibilityContext({
+          currentUserContext:
+            EMPTY_CONDITIONAL_AVAILABILITY_CURRENT_USER_CONTEXT,
+          isMobile: false,
+          isInSidePanel: false,
+        }),
       });
 
       expect(result).toHaveLength(2);
-      expect(result[0].widgets).toHaveLength(1); // Kept in edit mode
-      expect(result[1].widgets).toHaveLength(1); // Kept in edit mode
+      expect(result[0].widgets).toHaveLength(1);
+      expect(result[1].widgets).toHaveLength(1);
     });
   });
 
@@ -251,9 +297,13 @@ describe('getTabsWithVisibleWidgets', () => {
     it('should handle empty tabs array', () => {
       const result = getTabsWithVisibleWidgets({
         tabs: [],
-        isMobile: false,
-        isInSidePanel: false,
         isEditMode: false,
+        context: buildWidgetVisibilityContext({
+          currentUserContext:
+            EMPTY_CONDITIONAL_AVAILABILITY_CURRENT_USER_CONTEXT,
+          isMobile: false,
+          isInSidePanel: false,
+        }),
       });
 
       expect(result).toHaveLength(0);
@@ -272,9 +322,13 @@ describe('getTabsWithVisibleWidgets', () => {
 
       getTabsWithVisibleWidgets({
         tabs,
-        isMobile: false,
-        isInSidePanel: false,
         isEditMode: false,
+        context: buildWidgetVisibilityContext({
+          currentUserContext:
+            EMPTY_CONDITIONAL_AVAILABILITY_CURRENT_USER_CONTEXT,
+          isMobile: false,
+          isInSidePanel: false,
+        }),
       });
 
       expect(tabs).toHaveLength(originalLength);
@@ -308,9 +362,13 @@ describe('getTabsWithVisibleWidgets', () => {
 
       const result = getTabsWithVisibleWidgets({
         tabs,
-        isMobile: false,
-        isInSidePanel: false,
         isEditMode: false,
+        context: buildWidgetVisibilityContext({
+          currentUserContext:
+            EMPTY_CONDITIONAL_AVAILABILITY_CURRENT_USER_CONTEXT,
+          isMobile: false,
+          isInSidePanel: false,
+        }),
       });
 
       expect(result).toHaveLength(2);
@@ -318,6 +376,181 @@ describe('getTabsWithVisibleWidgets', () => {
       expect(result[0].widgets).toHaveLength(2);
       expect(result[1].id).toBe('tab-3');
       expect(result[1].widgets).toHaveLength(2);
+    });
+  });
+
+  describe('with record-gated widgets', () => {
+    const createRecordGatedWidget = (
+      id: string,
+      conditionalAvailabilityExpression: string,
+    ): PageLayoutTab['widgets'][0] => ({
+      ...createMockWidget(id),
+      conditionalAvailabilityExpression,
+    });
+
+    // `noneEquals`, not `not everyEquals`: they differ on the empty selection held until the record loads.
+    const sentOnlyTab = () =>
+      createMockTab('sent-only', [
+        createRecordGatedWidget(
+          'widget-1',
+          'noneEquals(selectedRecords, "status", "DRAFT")',
+        ),
+      ]);
+
+    it('should drop a tab whose widgets are all gated out by the selected record', () => {
+      const result = getTabsWithVisibleWidgets({
+        tabs: [sentOnlyTab(), createMockTab('always', [createMockWidget('w')])],
+        isEditMode: false,
+        context: buildWidgetVisibilityContext({
+          currentUserContext:
+            EMPTY_CONDITIONAL_AVAILABILITY_CURRENT_USER_CONTEXT,
+          isMobile: false,
+          isInSidePanel: false,
+          targetRecord: { id: 'record-1', status: 'DRAFT' },
+        }),
+      });
+
+      expect(result).toHaveLength(1);
+      expect(result[0].id).toBe('always');
+    });
+
+    it('should keep a tab whose widgets the selected record allows', () => {
+      const result = getTabsWithVisibleWidgets({
+        tabs: [sentOnlyTab(), createMockTab('always', [createMockWidget('w')])],
+        isEditMode: false,
+        context: buildWidgetVisibilityContext({
+          currentUserContext:
+            EMPTY_CONDITIONAL_AVAILABILITY_CURRENT_USER_CONTEXT,
+          isMobile: false,
+          isInSidePanel: false,
+          targetRecord: { id: 'record-1', status: 'SENT' },
+        }),
+      });
+
+      expect(result).toHaveLength(2);
+      expect(result[0].id).toBe('sent-only');
+    });
+
+    // The record arrives after first render; the second tab keeps the all-empty fallback from masking the result.
+    it('should drop a record-gated tab while no record is given', () => {
+      const result = getTabsWithVisibleWidgets({
+        tabs: [sentOnlyTab(), createMockTab('always', [createMockWidget('w')])],
+        isEditMode: false,
+        context: buildWidgetVisibilityContext({
+          currentUserContext:
+            EMPTY_CONDITIONAL_AVAILABILITY_CURRENT_USER_CONTEXT,
+          isMobile: false,
+          isInSidePanel: false,
+        }),
+      });
+
+      expect(result).toHaveLength(1);
+      expect(result[0].id).toBe('always');
+    });
+
+    it('should drop a positively gated tab while no record is given', () => {
+      const result = getTabsWithVisibleWidgets({
+        tabs: [
+          createMockTab('draft-only', [
+            createRecordGatedWidget(
+              'widget-1',
+              'everyEquals(selectedRecords, "status", "DRAFT")',
+            ),
+          ]),
+          createMockTab('always', [createMockWidget('w')]),
+        ],
+        isEditMode: false,
+        context: buildWidgetVisibilityContext({
+          currentUserContext:
+            EMPTY_CONDITIONAL_AVAILABILITY_CURRENT_USER_CONTEXT,
+          isMobile: false,
+          isInSidePanel: false,
+        }),
+      });
+
+      expect(result).toHaveLength(1);
+      expect(result[0].id).toBe('always');
+    });
+  });
+
+  describe('with a tab rule', () => {
+    const buildContext = ({
+      isWidgetConditionalAvailabilityEnabled,
+      isMobile,
+    }: {
+      isWidgetConditionalAvailabilityEnabled: boolean;
+      isMobile: boolean;
+    }) =>
+      buildWidgetVisibilityContext({
+        currentUserContext: {
+          ...EMPTY_CONDITIONAL_AVAILABILITY_CURRENT_USER_CONTEXT,
+          featureFlags: {
+            [FeatureFlagKey.IS_WIDGET_CONDITIONAL_AVAILABILITY_ENABLED]:
+              isWidgetConditionalAvailabilityEnabled,
+          },
+        },
+        isMobile,
+        isInSidePanel: false,
+      });
+
+    const tabs = [
+      {
+        ...createMockTab('mobile-only', [createMockWidget('widget-1')]),
+        conditionalAvailability: buildDeviceConditionalEvaluationNode('MOBILE'),
+      },
+      createMockTab('always', [createMockWidget('widget-2')]),
+    ];
+
+    it('should drop a tab whose rule does not match', () => {
+      const result = getTabsWithVisibleWidgets({
+        tabs,
+        isEditMode: false,
+        context: buildContext({
+          isWidgetConditionalAvailabilityEnabled: true,
+          isMobile: false,
+        }),
+      });
+
+      expect(result.map((tab) => tab.id)).toEqual(['always']);
+    });
+
+    it('should keep a tab whose rule matches', () => {
+      const result = getTabsWithVisibleWidgets({
+        tabs,
+        isEditMode: false,
+        context: buildContext({
+          isWidgetConditionalAvailabilityEnabled: true,
+          isMobile: true,
+        }),
+      });
+
+      expect(result.map((tab) => tab.id)).toEqual(['mobile-only', 'always']);
+    });
+
+    it('should ignore the tab rule when the feature flag is off', () => {
+      const result = getTabsWithVisibleWidgets({
+        tabs,
+        isEditMode: false,
+        context: buildContext({
+          isWidgetConditionalAvailabilityEnabled: false,
+          isMobile: false,
+        }),
+      });
+
+      expect(result.map((tab) => tab.id)).toEqual(['mobile-only', 'always']);
+    });
+
+    it('should show a tab hidden by its rule in edit mode', () => {
+      const result = getTabsWithVisibleWidgets({
+        tabs,
+        isEditMode: true,
+        context: buildContext({
+          isWidgetConditionalAvailabilityEnabled: true,
+          isMobile: false,
+        }),
+      });
+
+      expect(result.map((tab) => tab.id)).toEqual(['mobile-only', 'always']);
     });
   });
 });

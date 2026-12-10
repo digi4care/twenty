@@ -22,8 +22,8 @@ export const queries = {
         label
         description
         icon
-        isCustom
         isActive
+        isUIEditable
         isNullable
         createdAt
         updatedAt
@@ -45,8 +45,8 @@ export const queries = {
         label
         description
         icon
-        isCustom
         isActive
+        isUIEditable
         isUnique
         isNullable
         createdAt
@@ -103,7 +103,6 @@ const defaultResponseData = {
   label: 'label',
   description: 'description',
   icon: 'icon',
-  isCustom: false,
   isActive: true,
   isNullable: false,
   createdAt: '1977-09-28T13:56:55.157Z',
@@ -163,6 +162,7 @@ export const responseData = {
         isPublicInviteLinkEnabled: false,
         hasValidSignedEnterpriseKey: false,
         hasValidEnterpriseValidityToken: false,
+        isTrialAvailable: true,
         isGoogleAuthEnabled: true,
         isMicrosoftAuthEnabled: false,
         isPasswordAuthEnabled: true,

@@ -2,6 +2,8 @@ import { z } from 'zod';
 
 import { type ToolRegistryService } from 'src/engine/core-modules/tool-provider/services/tool-registry.service';
 import { type ToolContext } from 'src/engine/core-modules/tool-provider/types/tool-context.type';
+import { splitToolInfosWithinBytes } from 'src/engine/core-modules/tool-provider/utils/split-tool-infos-within-bytes.util';
+import { resolveToolNameAlias } from 'src/engine/core-modules/tool-provider/utils/resolve-tool-name-alias.util';
 
 export const LEARN_TOOLS_TOOL_NAME = 'learn_tools';
 
@@ -9,46 +11,60 @@ const learnToolsAspectSchema = z.enum(['description', 'schema']);
 
 export type LearnToolsAspect = z.infer<typeof learnToolsAspectSchema>;
 
-export const learnToolsInputSchema = z.object({
+const learnToolsInputSchema = z.object({
   toolNames: z
     .array(z.string())
     .describe(
-      'Exact tool names from get_tool_catalog. Do not guess tool names.',
+      'Tool names to learn. A name you built from the CRUD grammar is fine: unknown names come back under notFound with the closest matching names. Pass every tool you need to learn in this single array — do not make separate learn_tools calls per tool.',
     ),
   aspects: z
     .array(learnToolsAspectSchema)
     .optional()
     .default(['description', 'schema'])
-    .describe('What to learn: description, schema, or both.'),
+    .describe(
+      'What to learn: ["description"], ["schema"], or ["description", "schema"].',
+    ),
 });
 
-export type LearnToolsInput = z.infer<typeof learnToolsInputSchema>;
+type LearnToolsInput = z.infer<typeof learnToolsInputSchema>;
 
-export type LearnToolsResultEntry = {
+type LearnToolsResultEntry = {
   name: string;
   description?: string;
   inputSchema?: object;
 };
 
-export type LearnToolsResult = {
+type LearnToolsResult = {
   tools: LearnToolsResultEntry[];
   notFound: string[];
+  suggestions?: Record<string, string[]>;
   message: string;
+  deferredToolNames?: string[];
+};
+
+type LearnToolsOptions = {
+  isToolAllowed?: (toolName: string) => boolean;
+  maxInlineOutputBytes?: number;
 };
 
 export const createLearnToolsTool = (
-  toolRegistry: ToolRegistryService,
+  toolRegistry: Pick<
+    ToolRegistryService,
+    'getToolInfo' | 'suggestSimilarToolNames'
+  >,
   context: ToolContext,
-  excludeTools?: Set<string>,
+  options?: LearnToolsOptions,
 ) => ({
   description:
-    'STEP 2: Get input schemas for tools discovered via get_tool_catalog. Call this with exact tool names to learn the required arguments before calling execute_tool.',
+    'Get input schemas for tools, and confirm a tool name exists. Pass all the tool names you need in a single call (toolNames accepts an array) rather than calling learn_tools once per tool. A name you built from the CRUD grammar is safe to pass: unknown names come back under notFound with the closest matching names, so you never need a catalog call just to check a name. When the schemas asked for are too large to return together, the ones left out are listed under deferredToolNames: call learn_tools again for those.',
   inputSchema: learnToolsInputSchema,
   execute: async (parameters: LearnToolsInput): Promise<LearnToolsResult> => {
-    const { toolNames, aspects } = parameters;
+    const { aspects } = parameters;
+    const toolNames = parameters.toolNames.map(resolveToolNameAlias);
 
-    const allowedNames = excludeTools
-      ? toolNames.filter((name) => !excludeTools.has(name))
+    const { isToolAllowed } = options ?? {};
+    const allowedNames = isToolAllowed
+      ? toolNames.filter((name) => isToolAllowed(name))
       : toolNames;
 
     const toolInfos = await toolRegistry.getToolInfo(
@@ -57,21 +73,63 @@ export const createLearnToolsTool = (
       aspects,
     );
 
-    const foundNames = new Set(toolInfos.map((t) => t.name));
+    const foundNames = new Set(toolInfos.map((toolInfo) => toolInfo.name));
     const notFound = toolNames.filter((name) => !foundNames.has(name));
 
+    const suggestions: Record<string, string[]> =
+      notFound.length > 0
+        ? await toolRegistry.suggestSimilarToolNames(
+            notFound,
+            context,
+            isToolAllowed,
+          )
+        : {};
+
+    const messageParts: string[] = [];
+
+    const { returnedToolInfos, deferredToolNames } = splitToolInfosWithinBytes({
+      toolInfos,
+      maxBytes: options?.maxInlineOutputBytes,
+    });
+
+    if (returnedToolInfos.length > 0) {
+      const learnedNames = returnedToolInfos.map((toolInfo) => toolInfo.name);
+      const toolNoun = learnedNames.length === 1 ? 'tool' : 'tools';
+
+      messageParts.push(
+        `Learned ${learnedNames.length} ${toolNoun}: ${learnedNames.join(', ')}`,
+      );
+    }
+
     if (notFound.length > 0) {
-      return {
-        tools: toolInfos,
-        notFound,
-        message: `Learned ${toolInfos.length} tool(s). Could not find: ${notFound.join(', ')}.`,
-      };
+      const notFoundDescription = notFound
+        .map((name) => {
+          const similarToolNames = suggestions[name];
+
+          return similarToolNames?.length
+            ? `${name} (did you mean: ${similarToolNames.join(', ')}?)`
+            : name;
+        })
+        .join('; ');
+
+      messageParts.push(`Could not find: ${notFoundDescription}`);
+    }
+
+    if (deferredToolNames.length > 0) {
+      messageParts.push(
+        `Too large to return together, call learn_tools again for: ${deferredToolNames.join(', ')}`,
+      );
     }
 
     return {
-      tools: toolInfos,
-      notFound: [],
-      message: `Learned ${toolInfos.length} tool(s): ${toolInfos.map((t) => t.name).join(', ')}.`,
+      tools: returnedToolInfos,
+      notFound,
+      ...(deferredToolNames.length > 0 && { deferredToolNames }),
+      ...(Object.keys(suggestions).length > 0 && { suggestions }),
+      message:
+        messageParts.length > 0
+          ? `${messageParts.join('. ')}.`
+          : 'No matching tools found.',
     };
   },
 });

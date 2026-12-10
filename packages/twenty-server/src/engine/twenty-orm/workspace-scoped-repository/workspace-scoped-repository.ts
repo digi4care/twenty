@@ -1,3 +1,4 @@
+import { isDefined } from 'twenty-shared/utils';
 import {
   type DeepPartial,
   type DeleteResult,
@@ -6,8 +7,8 @@ import {
   type FindOneOptions,
   type FindOptionsWhere,
   type InsertResult,
+  Not,
   type Repository,
-  type SaveOptions,
   type SelectQueryBuilder,
   type UpdateResult,
 } from 'typeorm';
@@ -16,7 +17,6 @@ import { type UpsertOptions } from 'typeorm/repository/UpsertOptions';
 
 import { type WorkspaceScopedEntity } from 'src/engine/twenty-orm/workspace-scoped-repository/workspace-scoped-entity.type';
 
-// Wraps a TypeORM Repository to scope every operation by workspaceId.
 // For workspace-data entities, use WorkspaceRepository instead.
 export class WorkspaceScopedRepository<T extends WorkspaceScopedEntity> {
   constructor(private readonly repository: Repository<T>) {}
@@ -39,6 +39,17 @@ export class WorkspaceScopedRepository<T extends WorkspaceScopedEntity> {
     });
   }
 
+  findOneBy(
+    workspaceId: string,
+    where: FindOptionsWhere<T>,
+  ): Promise<T | null> {
+    this.assertWorkspaceId(workspaceId);
+
+    return this.repository.findOneBy(
+      this.mergeWorkspaceIdIntoCriteria(workspaceId, where),
+    );
+  }
+
   find(workspaceId: string, options?: FindManyOptions<T>): Promise<T[]> {
     this.assertWorkspaceId(workspaceId);
 
@@ -57,6 +68,51 @@ export class WorkspaceScopedRepository<T extends WorkspaceScopedEntity> {
     });
   }
 
+  findAndCount(
+    workspaceId: string,
+    options?: FindManyOptions<T>,
+  ): Promise<[T[], number]> {
+    this.assertWorkspaceId(workspaceId);
+
+    return this.repository.findAndCount({
+      ...options,
+      where: this.mergeWorkspaceIdIntoWhere(workspaceId, options?.where),
+    });
+  }
+
+  exists(workspaceId: string, options?: FindManyOptions<T>): Promise<boolean> {
+    this.assertWorkspaceId(workspaceId);
+
+    return this.repository.exists({
+      ...options,
+      where: this.mergeWorkspaceIdIntoWhere(workspaceId, options?.where),
+    });
+  }
+
+  existsBy(workspaceId: string, where: FindOptionsWhere<T>): Promise<boolean> {
+    this.assertWorkspaceId(workspaceId);
+
+    return this.repository.existsBy(
+      this.mergeWorkspaceIdIntoCriteria(workspaceId, where),
+    );
+  }
+
+  maximum(
+    workspaceId: string,
+    columnName: string,
+    where?: FindOptionsWhere<T>,
+  ): Promise<number | null> {
+    this.assertWorkspaceId(workspaceId);
+
+    return this.repository.maximum(
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      columnName as any,
+      where
+        ? this.mergeWorkspaceIdIntoCriteria(workspaceId, where)
+        : ({ workspaceId } as FindOptionsWhere<T>),
+    );
+  }
+
   update(
     workspaceId: string,
     criteria: FindOptionsWhere<T>,
@@ -67,6 +123,36 @@ export class WorkspaceScopedRepository<T extends WorkspaceScopedEntity> {
     return this.repository.update(
       this.mergeWorkspaceIdIntoCriteria(workspaceId, criteria),
       partialEntity,
+    );
+  }
+
+  increment(
+    workspaceId: string,
+    criteria: FindOptionsWhere<T>,
+    propertyPath: string,
+    value: number | string,
+  ): Promise<UpdateResult> {
+    this.assertWorkspaceId(workspaceId);
+
+    return this.repository.increment(
+      this.mergeWorkspaceIdIntoCriteria(workspaceId, criteria),
+      propertyPath,
+      value,
+    );
+  }
+
+  decrement(
+    workspaceId: string,
+    criteria: FindOptionsWhere<T>,
+    propertyPath: string,
+    value: number | string,
+  ): Promise<UpdateResult> {
+    this.assertWorkspaceId(workspaceId);
+
+    return this.repository.decrement(
+      this.mergeWorkspaceIdIntoCriteria(workspaceId, criteria),
+      propertyPath,
+      value,
     );
   }
 
@@ -81,6 +167,37 @@ export class WorkspaceScopedRepository<T extends WorkspaceScopedEntity> {
     );
   }
 
+  async deleteAndReturn(
+    workspaceId: string,
+    criteria: FindOptionsWhere<T>,
+  ): Promise<T[]> {
+    this.assertWorkspaceId(workspaceId);
+
+    const { raw } = await this.repository
+      .createQueryBuilder()
+      .delete()
+      .from(this.repository.target)
+      .where(this.mergeWorkspaceIdIntoCriteria(workspaceId, criteria))
+      .returning('*')
+      .execute();
+
+    return ((raw ?? []) as Record<string, unknown>[]).map((row) =>
+      this.repository.create(this.hydrateRawRow(row)),
+    );
+  }
+
+  // DELETE ... RETURNING skips hydration, so column transformers are applied by hand (a bigint would read as a string)
+  private hydrateRawRow(row: Record<string, unknown>): DeepPartial<T> {
+    const { driver } = this.repository.manager.connection;
+
+    return Object.fromEntries(
+      this.repository.metadata.columns.map((column) => [
+        column.propertyName,
+        driver.prepareHydratedValue(row[column.databaseName], column),
+      ]),
+    ) as DeepPartial<T>;
+  }
+
   softDelete(
     workspaceId: string,
     criteria: FindOptionsWhere<T>,
@@ -91,6 +208,9 @@ export class WorkspaceScopedRepository<T extends WorkspaceScopedEntity> {
       this.mergeWorkspaceIdIntoCriteria(workspaceId, criteria),
     );
   }
+
+  // save/softRemove/recover/remove are intentionally absent: entity-based methods filter on the primary key only,
+  // so a leaked id could act on, and reassign, another workspace's row
 
   insert(
     workspaceId: string,
@@ -103,12 +223,47 @@ export class WorkspaceScopedRepository<T extends WorkspaceScopedEntity> {
     );
   }
 
-  upsert(
+  async insertAndReturnOne(
+    workspaceId: string,
+    entity: QueryDeepPartialEntity<T>,
+  ): Promise<T> {
+    this.assertWorkspaceId(workspaceId);
+
+    const { raw } = await this.repository
+      .createQueryBuilder()
+      .insert()
+      .values(
+        this.stampWorkspaceIdOnEntities(
+          workspaceId,
+          entity,
+        ) as QueryDeepPartialEntity<T>,
+      )
+      .returning('*')
+      .execute();
+
+    const [persistedRow] = raw as DeepPartial<T>[];
+
+    if (!isDefined(persistedRow)) {
+      throw new Error(
+        'WorkspaceScopedRepository.insertAndReturnOne: insert returned no row.',
+      );
+    }
+
+    return this.repository.create(persistedRow);
+  }
+
+  async upsert(
     workspaceId: string,
     entity: QueryDeepPartialEntity<T> | QueryDeepPartialEntity<T>[],
     conflictPathsOrOptions: string[] | UpsertOptions<T>,
   ): Promise<InsertResult> {
     this.assertWorkspaceId(workspaceId);
+
+    await this.assertConflictTargetsBelongToWorkspace(
+      workspaceId,
+      entity,
+      conflictPathsOrOptions,
+    );
 
     return this.repository.upsert(
       this.stampWorkspaceIdOnEntities(workspaceId, entity),
@@ -116,27 +271,33 @@ export class WorkspaceScopedRepository<T extends WorkspaceScopedEntity> {
     );
   }
 
-  save<E extends DeepPartial<T>>(
+  async upsertAndReturnOne(
     workspaceId: string,
-    entity: E,
-    options?: SaveOptions,
-  ): Promise<E & T> {
+    entity: QueryDeepPartialEntity<T>,
+    conflictPaths: string[],
+  ): Promise<T> {
     this.assertWorkspaceId(workspaceId);
 
-    return this.repository.save({ ...entity, workspaceId } as E, options);
-  }
-
-  saveMany<E extends DeepPartial<T>>(
-    workspaceId: string,
-    entities: E[],
-    options?: SaveOptions,
-  ): Promise<(E & T)[]> {
-    this.assertWorkspaceId(workspaceId);
-
-    return this.repository.save(
-      entities.map((entity) => ({ ...entity, workspaceId }) as E),
-      options,
+    await this.assertConflictTargetsBelongToWorkspace(
+      workspaceId,
+      entity,
+      conflictPaths,
     );
+
+    const { generatedMaps } = await this.repository.upsert(
+      this.stampWorkspaceIdOnEntities(workspaceId, entity),
+      { conflictPaths, returning: '*' },
+    );
+
+    const [persistedRow] = generatedMaps;
+
+    if (!isDefined(persistedRow)) {
+      throw new Error(
+        'WorkspaceScopedRepository.upsertAndReturnOne: upsert returned no row.',
+      );
+    }
+
+    return this.repository.create(persistedRow as DeepPartial<T>);
   }
 
   // Escape hatch. Caller MUST add the workspaceId predicate themselves.
@@ -144,15 +305,23 @@ export class WorkspaceScopedRepository<T extends WorkspaceScopedEntity> {
     return this.repository.createQueryBuilder(alias);
   }
 
-  // Returns a wrapper bound to the given EntityManager (transactions).
+  createScopedQueryBuilder(
+    workspaceId: string,
+    alias: string,
+  ): SelectQueryBuilder<T> {
+    this.assertWorkspaceId(workspaceId);
+
+    return this.repository
+      .createQueryBuilder(alias)
+      .where(`${alias}.workspaceId = :workspaceId`, { workspaceId });
+  }
+
   withManager(manager: EntityManager): WorkspaceScopedRepository<T> {
     return new WorkspaceScopedRepository<T>(
       manager.getRepository(this.repository.target),
     );
   }
 
-  // TypeORM drops `undefined` values from WHERE, which would emit an
-  // unscoped query. Reject falsy workspaceId at the boundary.
   private assertWorkspaceId(workspaceId: string): void {
     if (
       workspaceId === undefined ||
@@ -174,6 +343,12 @@ export class WorkspaceScopedRepository<T extends WorkspaceScopedEntity> {
     }
 
     if (Array.isArray(where)) {
+      if (where.length === 0) {
+        throw new Error(
+          'WorkspaceScopedRepository: an empty WHERE array would match every workspace.',
+        );
+      }
+
       return where.map((clause) =>
         this.prependWorkspaceId(workspaceId, clause),
       );
@@ -200,6 +375,62 @@ export class WorkspaceScopedRepository<T extends WorkspaceScopedEntity> {
     }
 
     return { workspaceId, ...clause } as FindOptionsWhere<T>;
+  }
+
+  // ON CONFLICT matches on the target alone, so without workspaceId DO UPDATE could overwrite another workspace's row
+  private async assertConflictTargetsBelongToWorkspace(
+    workspaceId: string,
+    entity: QueryDeepPartialEntity<T> | QueryDeepPartialEntity<T>[],
+    conflictPathsOrOptions: string[] | UpsertOptions<T>,
+  ): Promise<void> {
+    const conflictPaths = Array.isArray(conflictPathsOrOptions)
+      ? conflictPathsOrOptions
+      : (conflictPathsOrOptions.conflictPaths ?? []);
+
+    const conflictPathNames = Array.isArray(conflictPaths)
+      ? conflictPaths
+      : Object.keys(conflictPaths);
+
+    if (
+      conflictPathNames.length === 0 ||
+      conflictPathNames.includes('workspaceId')
+    ) {
+      return;
+    }
+
+    const entities = Array.isArray(entity) ? entity : [entity];
+
+    const conflictTargets = entities
+      .map((item) =>
+        conflictPathNames.reduce<FindOptionsWhere<T>>(
+          (target, path) => ({
+            ...target,
+            [path]: (item as Record<string, unknown>)[path],
+          }),
+          {} as FindOptionsWhere<T>,
+        ),
+      )
+      .filter((target) =>
+        Object.values(target).every((value) => isDefined(value)),
+      );
+
+    if (conflictTargets.length === 0) {
+      return;
+    }
+
+    const foreignRow = await this.repository.findOne({
+      where: conflictTargets.map((target) => ({
+        ...target,
+        workspaceId: Not(workspaceId),
+      })),
+      withDeleted: true,
+    });
+
+    if (isDefined(foreignRow)) {
+      throw new Error(
+        `WorkspaceScopedRepository: upsert conflict target (${conflictPathNames.join(', ')}) matches a row owned by another workspace.`,
+      );
+    }
   }
 
   private stampWorkspaceIdOnEntities(

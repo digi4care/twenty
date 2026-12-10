@@ -1,41 +1,46 @@
 import { type ConnectedAccount } from '@/accounts/types/ConnectedAccount';
+import { buildConnectedAccountSenderOptions } from '@/accounts/utils/buildConnectedAccountSenderOptions';
+import { filterConnectedAccountsAbleToSendEmail } from '@/accounts/utils/filterConnectedAccountsAbleToSendEmail';
 import { getMissingDraftEmailScopes } from '@/accounts/utils/hasMissingDraftEmailScopes';
-import { WorkflowSendEmailAttachments } from '@/advanced-text-editor/components/WorkflowSendEmailAttachments';
-import { FormAdvancedTextFieldInput } from '@/object-record/record-field/ui/form-types/components/FormAdvancedTextFieldInput';
-import { FormMultiTextFieldInput } from '@/object-record/record-field/ui/form-types/components/FormMultiTextFieldInput';
-import { FormTextFieldInput } from '@/object-record/record-field/ui/form-types/components/FormTextFieldInput';
+import { FormAdvancedTextFieldInput } from '@/advanced-text-editor/components/FormAdvancedTextFieldInput';
 import { useApolloCoreClient } from '@/object-metadata/hooks/useApolloCoreClient';
+import { FormMultiTextFieldInput } from '@/object-record/record-field/ui/form-types/components/FormMultiTextFieldInput';
+import { FormSelectFieldInput } from '@/object-record/record-field/ui/form-types/components/FormSelectFieldInput';
+import { FormTextFieldInput } from '@/object-record/record-field/ui/form-types/components/FormTextFieldInput';
 import { useMyConnectedAccounts } from '@/settings/accounts/hooks/useMyConnectedAccounts';
 import { useTriggerApisOAuth } from '@/settings/accounts/hooks/useTriggerApiOAuth';
+import { useTriggerProviderReconnect } from '@/settings/accounts/hooks/useTriggerProviderReconnect';
+import { isConnectedAccountEligibleForProviderReconnect } from '@/settings/accounts/utils/isConnectedAccountEligibleForProviderReconnect';
+import { useHasPermissionFlag } from '@/settings/roles/hooks/useHasPermissionFlag';
 import { useSidePanelMenu } from '@/side-panel/hooks/useSidePanelMenu';
-import { Select } from '@/ui/input/components/Select';
-import { Dropdown } from '@/ui/layout/dropdown/components/Dropdown';
+import { DropdownRoot } from '@/ui/layout/dropdown/components/DropdownRoot';
 import { DropdownContent } from '@/ui/layout/dropdown/components/DropdownContent';
-import { DropdownMenuItemsContainer } from '@/ui/layout/dropdown/components/DropdownMenuItemsContainer';
 import { GenericDropdownContentWidth } from '@/ui/layout/dropdown/constants/GenericDropdownContentWidth';
-import { useCloseDropdown } from '@/ui/layout/dropdown/hooks/useCloseDropdown';
 import { useAtomComponentStateValue } from '@/ui/utilities/state/jotai/hooks/useAtomComponentStateValue';
 import { WORKFLOW_STEP_CONNECTED_ACCOUNT_HANDLE } from '@/workflow/graphql/queries/workflowStepConnectedAccountHandle';
 import { useWorkflowWithCurrentVersion } from '@/workflow/hooks/useWorkflowWithCurrentVersion';
 import { workflowVisualizerWorkflowIdComponentState } from '@/workflow/states/workflowVisualizerWorkflowIdComponentState';
 import { type WorkflowEmailAction } from '@/workflow/types/WorkflowEmailAction';
+import { getWorkflowStepDisplayName } from '@/workflow/utils/getWorkflowStepDisplayName';
 import { WorkflowStepBody } from '@/workflow/workflow-steps/components/WorkflowStepBody';
 import { WorkflowStepFooter } from '@/workflow/workflow-steps/components/WorkflowStepFooter';
+import { WorkflowFilesInput } from '@/workflow/workflow-steps/workflow-actions/components/WorkflowFilesInput';
+import { WORKFLOW_EMAIL_BODY_EDITOR_PROFILE } from '@/workflow/workflow-steps/workflow-actions/constants/WorkflowEmailBodyEditorProfile';
 import { useEmailForm } from '@/workflow/workflow-steps/workflow-actions/hooks/useEmailForm';
 import { WorkflowVariablePicker } from '@/workflow/workflow-variables/components/WorkflowVariablePicker';
 import { useQuery } from '@apollo/client/react';
-import { t } from '@lingui/core/macro';
+import { isNonEmptyString } from '@sniptt/guards';
 import { useEffect, useState } from 'react';
 import { ConnectedAccountProvider, SettingsPath } from 'twenty-shared/types';
-import { isDefined } from 'twenty-shared/utils';
-import { Callout, IconPlus } from 'twenty-ui/display';
-import { Button, type SelectOption } from 'twenty-ui/input';
-import { MenuItem } from 'twenty-ui/navigation';
+import { getSendableEmailHandles, isDefined } from 'twenty-shared/utils';
+import { isStandaloneVariableString } from 'twenty-shared/workflow';
+import { Callout } from 'twenty-ui/components/feedback';
+import { Dropdown } from 'twenty-ui/components/navigation';
+import { IconPlus } from 'twenty-ui/icon';
+import { Button } from 'twenty-ui/primitives/input';
+import { PermissionFlagType } from '~/generated-metadata/graphql';
 import { useNavigateSettings } from '~/hooks/useNavigateSettings';
-
-const EMAIL_EDITOR_MIN_HEIGHT = 340;
-
-const EMAIL_EDITOR_MAX_WIDTH = 600;
+import { useLingui } from '@lingui/react/macro';
 
 type WorkflowEditActionEmailBaseProps = {
   action: WorkflowEmailAction;
@@ -53,7 +58,12 @@ export const WorkflowEditActionEmailBase = ({
   action,
   actionOptions,
 }: WorkflowEditActionEmailBaseProps) => {
+  const { t } = useLingui();
   const { triggerApisOAuth } = useTriggerApisOAuth();
+  const { triggerProviderReconnect } = useTriggerProviderReconnect();
+  const hasConnectedAccountsPermission = useHasPermissionFlag(
+    PermissionFlagType.CONNECTED_ACCOUNTS,
+  );
 
   const workflowVisualizerWorkflowId = useAtomComponentStateValue(
     workflowVisualizerWorkflowIdComponentState,
@@ -63,14 +73,14 @@ export const WorkflowEditActionEmailBase = ({
 
   const redirectUrl = `/object/workflow/${workflowVisualizerWorkflowId}`;
 
-  const { formData, handleFieldChange, saveAction } = useEmailForm({
-    action,
-    onActionUpdate:
-      actionOptions.readonly === true
+  const { formData, handleFieldChange, handleFieldsChange, saveAction } =
+    useEmailForm({
+      action,
+      onActionUpdate: actionOptions.readonly
         ? undefined
         : actionOptions.onActionUpdate,
-    readonly: actionOptions.readonly === true,
-  });
+      readonly: actionOptions.readonly ?? false,
+    });
 
   const [visibleAdvancedFields, setVisibleAdvancedFields] = useState<{
     cc: boolean;
@@ -80,13 +90,11 @@ export const WorkflowEditActionEmailBase = ({
     const inputRecipients = action.settings.input.recipients;
 
     return {
-      cc: Boolean(inputRecipients?.cc),
-      bcc: Boolean(inputRecipients?.bcc),
-      inReplyTo: Boolean(action.settings.input.inReplyTo),
+      cc: isNonEmptyString(inputRecipients?.cc),
+      bcc: isNonEmptyString(inputRecipients?.bcc),
+      inReplyTo: isNonEmptyString(action.settings.input.inReplyTo),
     };
   });
-
-  const { closeDropdown } = useCloseDropdown();
 
   const advancedOptionsDropdownId = `${action.id}-email-advanced-options`;
 
@@ -106,16 +114,17 @@ export const WorkflowEditActionEmailBase = ({
     });
   };
 
-  const handleConnectedAccountChange = (connectedAccountId: string | null) => {
-    handleFieldChange('connectedAccountId', connectedAccountId);
-  };
-
   const apolloCoreClient = useApolloCoreClient();
+
+  const navigate = useNavigateSettings();
+
+  const { closeSidePanelMenu } = useSidePanelMenu();
 
   const { accounts: myAccounts, loading: myAccountsLoading } =
     useMyConnectedAccounts();
 
   const configuredAccountId = formData.connectedAccountId;
+  const isSenderVariable = isStandaloneVariableString(configuredAccountId);
   const isConfiguredAccountMine = myAccounts.some(
     (account) => account.id === configuredAccountId,
   );
@@ -123,7 +132,7 @@ export const WorkflowEditActionEmailBase = ({
   const { data: otherAccountData, loading: otherAccountLoading } = useQuery<{
     workflowStepConnectedAccountHandle: Pick<
       ConnectedAccount,
-      'id' | 'handle' | 'provider'
+      'id' | 'handle' | 'provider' | 'handleAliases'
     > | null;
   }>(WORKFLOW_STEP_CONNECTED_ACCOUNT_HANDLE, {
     client: apolloCoreClient,
@@ -131,6 +140,7 @@ export const WorkflowEditActionEmailBase = ({
     skip:
       !isDefined(configuredAccountId) ||
       configuredAccountId === '' ||
+      isSenderVariable ||
       isConfiguredAccountMine,
   });
 
@@ -143,6 +153,26 @@ export const WorkflowEditActionEmailBase = ({
     (account) => account.id === configuredAccountId,
   );
 
+  const isOwnAccountDisconnected =
+    isDefined(ownAccount) && isDefined(ownAccount.archivedAt);
+
+  const canReconnectOwnAccount =
+    isDefined(ownAccount) &&
+    isOwnAccountDisconnected &&
+    hasConnectedAccountsPermission &&
+    isConnectedAccountEligibleForProviderReconnect(ownAccount);
+
+  const handleReconnect = async () => {
+    if (!isDefined(ownAccount)) {
+      return;
+    }
+
+    await triggerProviderReconnect(ownAccount.provider, ownAccount.id, {
+      redirectLocation: redirectUrl,
+      loginHint: ownAccount.handle,
+    });
+  };
+
   const missingDraftScopes =
     action.type === 'DRAFT_EMAIL' && isDefined(ownAccount)
       ? getMissingDraftEmailScopes(ownAccount)
@@ -150,6 +180,7 @@ export const WorkflowEditActionEmailBase = ({
 
   const missingScopes =
     isDefined(ownAccount) &&
+    !isOwnAccountDisconnected &&
     ownAccount.provider !== ConnectedAccountProvider.IMAP_SMTP_CALDAV &&
     missingDraftScopes.length > 0
       ? {
@@ -158,36 +189,49 @@ export const WorkflowEditActionEmailBase = ({
         }
       : null;
 
-  let emptyOption: SelectOption<string | null> = {
-    label: t`None`,
-    value: null,
-  };
-  const connectedAccountOptions: SelectOption<string | null>[] = [];
+  const sendableAccounts = [
+    ...filterConnectedAccountsAbleToSendEmail(myAccounts),
+    ...(isDefined(otherAccount) ? [otherAccount] : []),
+  ];
 
-  myAccounts.forEach((account) => {
-    if (
-      account.provider === ConnectedAccountProvider.IMAP_SMTP_CALDAV &&
-      !isDefined(account.connectionParameters?.SMTP)
-    ) {
+  const senderOptions = buildConnectedAccountSenderOptions(sendableAccounts);
+
+  const configuredAccount = ownAccount ?? otherAccount;
+
+  const configuredSenderHandle = isNonEmptyString(formData.fromHandle)
+    ? formData.fromHandle
+    : configuredAccount?.handle;
+
+  const selectedSenderValue = isSenderVariable
+    ? configuredAccountId
+    : configuredSenderHandle;
+
+  const handleSenderChange = (senderValue: string | null) => {
+    if (!isNonEmptyString(senderValue)) {
+      handleFieldsChange({ connectedAccountId: '', fromHandle: '' });
+
       return;
     }
 
-    connectedAccountOptions.push({
-      label: account.handle,
-      value: account.id,
+    if (isStandaloneVariableString(senderValue)) {
+      handleFieldsChange({ connectedAccountId: senderValue, fromHandle: '' });
+
+      return;
+    }
+
+    const senderAccount = sendableAccounts.find((account) =>
+      getSendableEmailHandles(account).includes(senderValue),
+    );
+
+    if (!isDefined(senderAccount)) {
+      return;
+    }
+
+    handleFieldsChange({
+      connectedAccountId: senderAccount.id,
+      fromHandle: senderValue,
     });
-  });
-
-  if (isDefined(otherAccount)) {
-    emptyOption = {
-      label: otherAccount.handle,
-      value: otherAccount.id,
-    };
-  }
-
-  const navigate = useNavigateSettings();
-
-  const { closeSidePanelMenu } = useSidePanelMenu();
+  };
 
   useEffect(() => {
     return () => {
@@ -199,40 +243,67 @@ export const WorkflowEditActionEmailBase = ({
     !loading && (
       <>
         <WorkflowStepBody>
-          <Select
-            dropdownId="select-connected-account-id"
-            label={t`Account`}
-            fullWidth
-            emptyOption={emptyOption}
-            value={formData.connectedAccountId}
-            options={connectedAccountOptions}
-            callToActionButton={{
-              onClick: () => {
-                closeSidePanelMenu();
-                navigate(SettingsPath.NewAccount);
-              },
-              Icon: IconPlus,
-              text: t`Add account`,
-            }}
-            onChange={(connectedAccountId) => {
-              handleConnectedAccountChange(connectedAccountId);
-            }}
-            disabled={actionOptions.readonly}
-            dropdownOffset={{ y: 4 }}
-            dropdownWidth={GenericDropdownContentWidth.ExtraLarge}
+          <FormSelectFieldInput
+            key={`sender-${selectedSenderValue ?? 'none'}`}
+            label={t`From`}
+            hint={t`Pick an address to send from or set a workspace member as variable`}
+            defaultValue={selectedSenderValue}
+            options={senderOptions}
+            onChange={handleSenderChange}
+            VariablePicker={WorkflowVariablePicker}
+            readonly={actionOptions.readonly}
+            callToActionButton={
+              hasConnectedAccountsPermission
+                ? {
+                    onClick: () => {
+                      closeSidePanelMenu();
+                      navigate(SettingsPath.AppPreferencesNewAccount);
+                    },
+                    Icon: IconPlus,
+                    text: t`Add account`,
+                  }
+                : undefined
+            }
           />
           {isDefined(missingScopes) && (
             <>
               <Callout
-                variant={'error'}
+                status={'error'}
                 title={t`Missing email draft permission.`}
-                description={t`This account is connected, but we don't have permission to draft emails on your behalf yet. You'll be redirected to approve this access.`}
-                action={{
-                  label: t`Reauthorize`,
-                  onClick: handleReauthorize,
-                }}
+                description={
+                  hasConnectedAccountsPermission
+                    ? t`This account is connected, but we don't have permission to draft emails on your behalf yet. You'll be redirected to approve this access.`
+                    : t`Ask a workspace admin for the User Apps permission to reconnect this account.`
+                }
+                action={
+                  hasConnectedAccountsPermission ? (
+                    <Callout.Action
+                      type="button"
+                      onClick={handleReauthorize}
+                    >{t`Reauthorize`}</Callout.Action>
+                  ) : undefined
+                }
               />
             </>
+          )}
+          {isOwnAccountDisconnected && (
+            <Callout
+              status={'error'}
+              title={t`This account is disconnected.`}
+              description={
+                hasConnectedAccountsPermission
+                  ? t`Emails can't be sent from this address until the account is reconnected. Pick another address or reconnect it.`
+                  : t`Pick another address, or ask a workspace admin for the User Apps permission to reconnect this account.`
+              }
+              action={
+                canReconnectOwnAccount ? (
+                  <Callout.Action
+                    type="button"
+                    onClick={handleReconnect}
+                  >{t`Reconnect`}</Callout.Action>
+                ) : undefined
+              }
+            />
           )}
           <FormMultiTextFieldInput
             label={t`To`}
@@ -290,62 +361,48 @@ export const WorkflowEditActionEmailBase = ({
             />
           )}
           {!actionOptions.readonly && hasAvailableAdvancedOptions && (
-            <Dropdown
-              dropdownId={advancedOptionsDropdownId}
-              dropdownPlacement="bottom-start"
-              clickableComponent={
-                <Button
-                  title={t`Advanced options`}
-                  variant="secondary"
-                  accent="default"
-                  size="small"
-                />
-              }
-              dropdownComponents={
-                <DropdownContent
-                  widthInPixels={GenericDropdownContentWidth.Medium}
-                >
-                  <DropdownMenuItemsContainer>
-                    {!visibleAdvancedFields.cc && (
-                      <MenuItem
-                        text={t`Add CC`}
-                        onClick={() => {
-                          setVisibleAdvancedFields((prev) => ({
-                            ...prev,
-                            cc: true,
-                          }));
-                          closeDropdown(advancedOptionsDropdownId);
-                        }}
-                      />
-                    )}
-                    {!visibleAdvancedFields.bcc && (
-                      <MenuItem
-                        text={t`Add BCC`}
-                        onClick={() => {
-                          setVisibleAdvancedFields((prev) => ({
-                            ...prev,
-                            bcc: true,
-                          }));
-                          closeDropdown(advancedOptionsDropdownId);
-                        }}
-                      />
-                    )}
-                    {!visibleAdvancedFields.inReplyTo && (
-                      <MenuItem
-                        text={t`Add In-Reply-To`}
-                        onClick={() => {
-                          setVisibleAdvancedFields((prev) => ({
-                            ...prev,
-                            inReplyTo: true,
-                          }));
-                          closeDropdown(advancedOptionsDropdownId);
-                        }}
-                      />
-                    )}
-                  </DropdownMenuItemsContainer>
-                </DropdownContent>
-              }
-            />
+            <DropdownRoot dropdownId={advancedOptionsDropdownId} type="menu">
+              <Dropdown.Trigger render={<Button size="sm" variant="outline" />}>
+                {t`Advanced options`}
+              </Dropdown.Trigger>
+              <DropdownContent
+                width={GenericDropdownContentWidth.Medium}
+                align="start"
+              >
+                <Dropdown.Section>
+                  {!visibleAdvancedFields.cc && (
+                    <Dropdown.ActionItem
+                      onClick={() => {
+                        setVisibleAdvancedFields((previousFields) => ({
+                          ...previousFields,
+                          cc: true,
+                        }));
+                      }}
+                    >{t`Add CC`}</Dropdown.ActionItem>
+                  )}
+                  {!visibleAdvancedFields.bcc && (
+                    <Dropdown.ActionItem
+                      onClick={() => {
+                        setVisibleAdvancedFields((previousFields) => ({
+                          ...previousFields,
+                          bcc: true,
+                        }));
+                      }}
+                    >{t`Add BCC`}</Dropdown.ActionItem>
+                  )}
+                  {!visibleAdvancedFields.inReplyTo && (
+                    <Dropdown.ActionItem
+                      onClick={() => {
+                        setVisibleAdvancedFields((previousFields) => ({
+                          ...previousFields,
+                          inReplyTo: true,
+                        }));
+                      }}
+                    >{t`Add In-Reply-To`}</Dropdown.ActionItem>
+                  )}
+                </Dropdown.Section>
+              </DropdownContent>
+            </DropdownRoot>
           )}
           <FormTextFieldInput
             label={t`Subject`}
@@ -372,22 +429,28 @@ export const WorkflowEditActionEmailBase = ({
                 href: '#',
               },
               {
-                children: isDefined(action.name) ? action.name : t`Email`,
+                children: isDefined(action.name)
+                  ? getWorkflowStepDisplayName({
+                      name: action.name,
+                      type: action.type,
+                    })
+                  : t`Email`,
                 href: '#',
               },
               {
                 children: t`Email Editor`,
               },
             ]}
-            minHeight={EMAIL_EDITOR_MIN_HEIGHT}
-            maxWidth={EMAIL_EDITOR_MAX_WIDTH}
+            profile={WORKFLOW_EMAIL_BODY_EDITOR_PROFILE}
           />
-          <WorkflowSendEmailAttachments
+          <WorkflowFilesInput
             label={t`Attachments`}
             files={formData.files}
+            readonly={actionOptions.readonly}
             onChange={(files) => {
               handleFieldChange('files', files);
             }}
+            VariablePicker={WorkflowVariablePicker}
           />
         </WorkflowStepBody>
         {!actionOptions.readonly && <WorkflowStepFooter stepId={action.id} />}

@@ -10,34 +10,42 @@ describe('computeInsertIndexAndPosition', () => {
     });
 
     const draft: NavigationMenuItem[] = [
-      { id: '1', folderId: null, position: 10 } as NavigationMenuItem,
-      { id: '2', folderId: null, position: 20 } as NavigationMenuItem,
+      { id: '1', parentId: null, position: 10 } as NavigationMenuItem,
+      { id: '2', parentId: null, position: 20 } as NavigationMenuItem,
     ];
     const between = computeInsertIndexAndPosition(draft, null, 1);
     expect(between.flatIndex).toBe(1);
     expect(between.position).toBe(15);
   });
 
-  it('should only consider items in target folder and exclude userWorkspaceId', () => {
+  it('should only consider items in the target folder', () => {
     const draft: NavigationMenuItem[] = [
-      { id: '1', folderId: 'folder-a', position: 10 } as NavigationMenuItem,
-      { id: '2', folderId: 'folder-b', position: 20 } as NavigationMenuItem,
-      { id: '3', folderId: 'folder-b', position: 30 } as NavigationMenuItem,
+      { id: '1', parentId: 'folder-a', position: 10 } as NavigationMenuItem,
+      { id: '2', parentId: 'folder-b', position: 20 } as NavigationMenuItem,
+      { id: '3', parentId: 'folder-b', position: 30 } as NavigationMenuItem,
     ];
     const result = computeInsertIndexAndPosition(draft, 'folder-b', 1);
     expect(result.flatIndex).toBe(2);
     expect(result.position).toBe(25);
+  });
 
-    const withWorkspace: NavigationMenuItem[] = [
-      { id: '1', folderId: null, position: 10 } as NavigationMenuItem,
+  it('should consider personal items, as callers pass a section-scoped list', () => {
+    const personalItems: NavigationMenuItem[] = [
+      {
+        id: '1',
+        parentId: null,
+        position: 10,
+        userWorkspaceId: 'ws-1',
+      } as NavigationMenuItem,
       {
         id: '2',
-        folderId: null,
+        parentId: null,
         position: 20,
         userWorkspaceId: 'ws-1',
       } as NavigationMenuItem,
     ];
-    const excluded = computeInsertIndexAndPosition(withWorkspace, null, 1);
-    expect(excluded.position).toBe(10.5);
+    const inserted = computeInsertIndexAndPosition(personalItems, null, 1);
+    expect(inserted.flatIndex).toBe(1);
+    expect(inserted.position).toBe(15);
   });
 });

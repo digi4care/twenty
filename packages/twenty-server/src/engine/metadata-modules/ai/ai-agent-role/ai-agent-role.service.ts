@@ -1,8 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
 
 import { isDefined } from 'twenty-shared/utils';
-import { In, IsNull, Not, Repository } from 'typeorm';
 
 import {
   AiException,
@@ -14,17 +12,34 @@ import { RoleTargetService } from 'src/engine/metadata-modules/role-target/servi
 import { RoleEntity } from 'src/engine/metadata-modules/role/role.entity';
 import { InjectWorkspaceScopedRepository } from 'src/engine/twenty-orm/workspace-scoped-repository/inject-workspace-scoped-repository.decorator';
 import { WorkspaceScopedRepository } from 'src/engine/twenty-orm/workspace-scoped-repository/workspace-scoped-repository';
+import { WorkspaceCacheService } from 'src/engine/workspace-cache/services/workspace-cache.service';
 @Injectable()
 export class AiAgentRoleService {
   constructor(
     @InjectWorkspaceScopedRepository(AgentEntity)
     private readonly agentRepository: WorkspaceScopedRepository<AgentEntity>,
-    @InjectRepository(RoleEntity)
-    private readonly roleRepository: Repository<RoleEntity>,
-    @InjectRepository(RoleTargetEntity)
-    private readonly roleTargetRepository: Repository<RoleTargetEntity>,
+    @InjectWorkspaceScopedRepository(RoleEntity)
+    private readonly roleRepository: WorkspaceScopedRepository<RoleEntity>,
+    @InjectWorkspaceScopedRepository(RoleTargetEntity)
+    private readonly roleTargetRepository: WorkspaceScopedRepository<RoleTargetEntity>,
     private readonly roleTargetService: RoleTargetService,
+    private readonly workspaceCacheService: WorkspaceCacheService,
   ) {}
+
+  public async findAgentRoleId({
+    workspaceId,
+    agentId,
+  }: {
+    workspaceId: string;
+    agentId: string;
+  }): Promise<string | undefined> {
+    const { flatRoleTargetByAgentIdMaps } =
+      await this.workspaceCacheService.getOrRecompute(workspaceId, [
+        'flatRoleTargetByAgentIdMaps',
+      ]);
+
+    return flatRoleTargetByAgentIdMaps[agentId]?.roleId;
+  }
 
   public async assignRoleToAgent({
     workspaceId,
@@ -62,12 +77,14 @@ export class AiAgentRoleService {
     workspaceId: string;
     agentId: string;
   }): Promise<void> {
-    const existingRoleTarget = await this.roleTargetRepository.findOne({
-      where: {
-        agentId,
-        workspaceId,
+    const existingRoleTarget = await this.roleTargetRepository.findOne(
+      workspaceId,
+      {
+        where: {
+          agentId,
+        },
       },
-    });
+    );
 
     if (!isDefined(existingRoleTarget)) {
       throw new AiException(
@@ -80,33 +97,6 @@ export class AiAgentRoleService {
       id: existingRoleTarget.id,
       workspaceId,
     });
-  }
-
-  public async getAgentsAssignedToRole(
-    roleId: string,
-    workspaceId: string,
-  ): Promise<AgentEntity[]> {
-    const roleTargets = await this.roleTargetRepository.find({
-      where: {
-        roleId,
-        workspaceId,
-        agentId: Not(IsNull()),
-      },
-    });
-
-    const agentIds = roleTargets
-      .map((roleTarget) => roleTarget.agentId)
-      .filter((agentId): agentId is string => agentId !== null);
-
-    if (!agentIds.length) {
-      return [];
-    }
-
-    const agents = await this.agentRepository.find(workspaceId, {
-      where: { id: In(agentIds) },
-    });
-
-    return agents;
   }
 
   private async validateAssignRoleInput({
@@ -129,8 +119,8 @@ export class AiAgentRoleService {
       );
     }
 
-    const role = await this.roleRepository.findOne({
-      where: { id: roleId, workspaceId },
+    const role = await this.roleRepository.findOne(workspaceId, {
+      where: { id: roleId },
     });
 
     if (!role) {
@@ -147,51 +137,18 @@ export class AiAgentRoleService {
       );
     }
 
-    const existingRoleTarget = await this.roleTargetRepository.findOne({
-      where: {
-        agentId,
-        roleId,
-        workspaceId,
+    const existingRoleTarget = await this.roleTargetRepository.findOne(
+      workspaceId,
+      {
+        where: {
+          agentId,
+          roleId,
+        },
       },
-    });
+    );
 
     return {
-      roleToAssignIsSameAsCurrentRole: Boolean(existingRoleTarget),
+      roleToAssignIsSameAsCurrentRole: isDefined(existingRoleTarget),
     };
-  }
-
-  public async deleteAgentOnlyRoleIfUnused({
-    roleId,
-    roleTargetId,
-    workspaceId,
-  }: {
-    roleId: string;
-    roleTargetId: string;
-    workspaceId: string;
-  }): Promise<void> {
-    const role = await this.roleRepository.findOne({
-      where: { id: roleId, workspaceId },
-    });
-
-    if (
-      !isDefined(role) ||
-      !role.canBeAssignedToAgents ||
-      role.canBeAssignedToUsers ||
-      role.canBeAssignedToApiKeys
-    ) {
-      return;
-    }
-
-    const remainingAssignments = await this.roleTargetRepository.count({
-      where: {
-        roleId,
-        workspaceId,
-        id: Not(roleTargetId),
-      },
-    });
-
-    if (remainingAssignments === 0) {
-      await this.roleRepository.delete({ id: roleId, workspaceId });
-    }
   }
 }
