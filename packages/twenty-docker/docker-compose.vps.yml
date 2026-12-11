@@ -84,6 +84,113 @@ services:
       timeout: 5s
       retries: 10
 
+  backup:
+    build:
+      dockerfile_inline: |
+        FROM postgres:18-alpine
+        COPY --from=offen/docker-volume-backup:v2.51.0 /usr/bin/backup /usr/bin/backup
+        RUN apk add --no-cache rsync openssh-client ca-certificates tzdata           && mkdir -p /var/lock           && chmod a+rw /var/lock
+    image: twenty-backup:offen-v2.51.0-pg18
+    user: "0:0"
+    restart: always
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      TZ: UTC
+      PGHOST: db
+      PGPORT: "5432"
+      PGDATABASE: ${PG_DATABASE_NAME:-twenty}
+      PGUSER: ${PG_DATABASE_USER:-twenty}
+      PGPASSWORD: ${PG_DATABASE_PASSWORD}
+      BACKUP_SOURCES: /backup
+      BACKUP_ARCHIVE: /archive
+      BACKUP_FILENAME: twenty-online-%Y-%m-%dT%H-%M-%S.{{ .Extension }}
+      BACKUP_COMPRESSION: gz
+      BACKUP_RETENTION_DAYS: "90"
+      BACKUP_PRUNING_PREFIX: twenty-online-
+      BACKUP_PRUNING_LEEWAY: 1m
+      BACKUP_FAIL_ON_VOLATILE_FILESYSTEM: "false"
+      GPG_PUBLIC_KEY_RING_FILE: /run/backup-public-key.asc
+    volumes:
+      - server-local-data:/backup/local-storage:ro
+      - /var/backups/twenty/automated:/archive
+      - /etc/twenty-backup/gpg-public-key.asc:/run/backup-public-key.asc:ro
+      - /etc/twenty-backup/ssh_config:/etc/twenty-backup/ssh_config:ro
+      - /etc/twenty-backup/known_hosts:/etc/twenty-backup/known_hosts:ro
+      - /etc/twenty-backup/postal-rsync-key:/etc/twenty-backup/postal-rsync-key:ro
+    entrypoint: ["/bin/sh", "-eu", "-c"]
+    command:
+      - |
+        umask 077
+        work_root=/var/lib/twenty-backup
+        dump_dir=/backup/database
+        dump_file="$$dump_dir/twenty.dump"
+        tmpdir=""
+        cleanup() {
+          if [ -n "$$tmpdir" ]; then
+            rm -rf -- "$$tmpdir"
+          fi
+          rm -f -- "$$dump_dir/.twenty.dump.tmp" "$$dump_file" "$$dump_dir/.archive-start"
+        }
+        trap cleanup EXIT
+        install -d -m 0700 "$$work_root" "$$dump_dir"
+        run_backup() {
+          stamp="$$(date -u +%FT%TZ)"
+          echo "[backup] starting atomic backup run $$stamp"
+          for stale in "$$work_root"/run.*; do
+            if [ -e "$$stale" ]; then
+              rm -rf -- "$$stale"
+            fi
+          done
+          tmpdir=$$(mktemp -d "$$work_root/run.XXXXXXXX")
+          tmp_file="$$tmpdir/twenty.dump"
+          rm -f -- "$$dump_file"
+          echo "[backup] creating logical db dump"
+          if ! pg_dump --no-password --format=custom --file="$$tmp_file"; then
+            echo "[backup] pg_dump failed; aborting run (no archive, no offsite mirror)" >&2
+            rm -rf -- "$$tmpdir"
+            tmpdir=""
+            rm -f -- "$$dump_file"
+            return 1
+          fi
+          if [ ! -s "$$tmp_file" ] || ! pg_restore --list "$$tmp_file" >/dev/null 2>&1; then
+            echo "[backup] dump verification failed; aborting run (no archive, no offsite mirror)" >&2
+            rm -rf -- "$$tmpdir"
+            tmpdir=""
+            rm -f -- "$$dump_file"
+            return 1
+          fi
+          mv -f "$$tmp_file" "$$dump_file"
+          rm -rf -- "$$tmpdir"
+          tmpdir=""
+          echo "[backup] logical db dump verified; creating encrypted archive"
+          archive_marker="$$dump_dir/.archive-start"
+          : > "$$archive_marker"
+          if ! /usr/bin/backup; then
+            echo "[backup] archive step failed; removing any partial archive from this run (no offsite mirror)" >&2
+            find /archive -maxdepth 1 -type f -name 'twenty-online-*.tar.*' -newer "$$archive_marker" -delete || true
+            rm -f -- "$$archive_marker" "$$dump_file"
+            return 1
+          fi
+          rm -f -- "$$archive_marker" "$$dump_file"
+          echo "[backup] archive complete; starting offsite rsync mirror"
+          if ! rsync --recursive --times --delete-delay --chmod=F600,D700 \
+            --rsh='ssh -F /etc/twenty-backup/ssh_config' \
+            /archive/ postal-automated:; then
+            echo "[backup] offsite rsync mirror failed (local encrypted archive retained)" >&2
+            return 1
+          fi
+          echo "[backup] atomic backup run complete $$stamp"
+        }
+        while true; do
+          if [ "$$(date -u +%H:%M)" = "18:15" ]; then
+            run_backup || echo "[backup] scheduled run failed" >&2
+            sleep 60
+          fi
+          sleep 20
+        done
+
 volumes:
   db-data:
   server-local-data:
